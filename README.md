@@ -133,8 +133,8 @@ docker run --rm -it ghcr.io/syahrularifuddin/note/backend:latest hash-password
 
 The rollout script creates `data/` and `chown`s it to `65534:65534` (the backend
 container user) before `up`, so the SQLite database and uploads are writable.
-If `/opt/note/.env` is missing the rollout **stops** with a clear message rather
-than starting an unauthenticated app.
+If `/opt/note/.env` is missing, or `NOTE_PASSWORD_HASH` is empty, the rollout
+**stops** with a clear message rather than starting an unauthenticated app.
 
 **Why the quoting matters.** An argon2 hash contains `$`. Compose parses `.env`
 for its own variable interpolation, so keep the value single-quoted:
