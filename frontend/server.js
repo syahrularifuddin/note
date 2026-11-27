@@ -4,6 +4,25 @@ import { normalize, join, sep } from 'node:path';
 
 const root = join(import.meta.dir, 'build');
 const port = Number(process.env.PORT ?? 3000);
+// Only set for the local compose stack, which has no Caddy in front. In
+// production Caddy sends /api/* straight to note-api and never reaches this.
+const apiOrigin = process.env.NOTE_API_ORIGIN ?? '';
+
+async function proxyApi(request, url) {
+	const target = new URL(url.pathname + url.search, apiOrigin);
+	const headers = new Headers(request.headers);
+	// Keep the browser's Host so note-api's Origin check compares like-for-like.
+	headers.set('host', url.host);
+	const init = { method: request.method, headers, redirect: 'manual' };
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		init.body = await request.arrayBuffer();
+	}
+	const upstream = await fetch(target, init);
+	return new Response(upstream.body, {
+		status: upstream.status,
+		headers: upstream.headers
+	});
+}
 
 function headersFor(pathname) {
 	const headers = { 'x-content-type-options': 'nosniff' };
@@ -20,6 +39,14 @@ const server = Bun.serve({
 	hostname: '0.0.0.0',
 	async fetch(req) {
 		const url = new URL(req.url);
+		if (apiOrigin && url.pathname.startsWith('/api/')) {
+			try {
+				return await proxyApi(req, url);
+			} catch {
+				return new Response('Bad Gateway', { status: 502 });
+			}
+		}
+
 		if (req.method !== 'GET' && req.method !== 'HEAD') {
 			return new Response('Method Not Allowed', { status: 405 });
 		}

@@ -12,6 +12,9 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3000
 COPY --from=build /src/build ./build
 COPY --from=build /src/server.js ./server.js
+# COPY preserves host modes; a checkout can have 0600 files, so make the static
+# app readable to the non-root `bun` user regardless of the source checkout.
+RUN chmod -R a+rX /app
 EXPOSE 3000
 USER bun
 CMD ["bun", "server.js"]

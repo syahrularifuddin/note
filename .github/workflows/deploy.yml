@@ -97,6 +97,10 @@ jobs:
               echo "ERROR: $DEPLOY_DIR/.env is missing. Create it from deploy/.env.example first." >&2
               exit 1
             fi
+            # Mounted read-only into note-api (uid 65534); keep it root-owned and
+            # unreadable to anyone else on the host.
+            sudo chown root:65534 .env
+            sudo chmod 640 .env
             docker network inspect edge >/dev/null 2>&1 || docker network create edge
             # note-api runs as uid 65534; the bind-mounted data dir (SQLite db +
             # uploads) must be writable by it.

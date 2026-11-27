@@ -31,6 +31,9 @@ services:
   note-web:
     build:
       context: ./frontend
+    environment:
+      # There is no reverse proxy in this stack, so Bun forwards /api itself.
+      NOTE_API_ORIGIN: http://note-api:8080
     ports:
       - "3000:3000"
     depends_on:
