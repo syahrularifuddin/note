@@ -21,7 +21,9 @@
 			await api.login(password);
 			session.set(true);
 			const next = page.url.searchParams.get('next');
-			await goto(next && next.startsWith('/') ? next : '/', { replaceState: true });
+			// Only same-site paths; never a protocol-relative URL like //evil.example.
+			const safe = next && next.startsWith('/') && !next.startsWith('//');
+			await goto(safe ? next : '/', { replaceState: true });
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) {
 				error = 'That password is not right.';
