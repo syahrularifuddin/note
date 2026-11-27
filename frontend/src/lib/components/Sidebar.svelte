@@ -233,7 +233,7 @@
 {#if chrome.mobileSidebar}
 	<button
 		type="button"
-		class="fixed inset-0 z-30 bg-terminal/30 backdrop-blur-[2px] lg:hidden"
+		class="fixed inset-0 z-40 bg-terminal/30 backdrop-blur-[2px] lg:hidden"
 		aria-label="Close sidebar"
 		onclick={() => chrome.setMobileSidebar(false)}
 	></button>

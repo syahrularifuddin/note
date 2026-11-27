@@ -222,6 +222,17 @@
 			onBlur: () => {
 				onBlur();
 				slash = null;
+				submenu = null;
+				linkOpen = false;
+				// The bubble stays put when focus moves into it (link input);
+				// it goes away when focus leaves the editor for anywhere else,
+				// e.g. the search palette.
+				setTimeout(() => {
+					const active = document.activeElement;
+					if (!(active instanceof Element) || !active.closest('[data-editor-chrome]')) {
+						bubble = null;
+					}
+				}, 0);
 			}
 		});
 
