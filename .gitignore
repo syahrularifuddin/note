@@ -1,0 +1,21 @@
+# local dev tools (bun lives here so the machine stays clean)
+.tools/
+
+# rust
+backend/target/
+backend/.env
+
+# svelte / bun
+frontend/node_modules/
+frontend/.svelte-kit/
+frontend/build/
+frontend/.env
+
+# local data (SQLite db + uploads) for cargo run / local compose
+backend/data/
+data/
+local-data/
+
+# misc
+.DS_Store
+*.log

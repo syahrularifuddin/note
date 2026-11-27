@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+@plugin "daisyui" {
+	themes: false;
+}
+
+/* Self-hosted fonts: the browser never talks to Google. Only the weights the
+   design system uses are shipped (Figtree + Gabarito are variable). */
+@font-face {
+	font-family: "Figtree";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/fonts/figtree-latin.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+		U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Figtree";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/fonts/figtree-latin-ext.woff2") format("woff2");
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+		U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+		U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: "Gabarito";
+	font-style: normal;
+	font-weight: 500 800;
+	font-display: swap;
+	src: url("/fonts/gabarito-latin.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+		U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Gabarito";
+	font-style: normal;
+	font-weight: 500 800;
+	font-display: swap;
+	src: url("/fonts/gabarito-latin-ext.woff2") format("woff2");
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+		U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+		U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+		U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+		U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Shantell Sans";
+	font-style: normal;
+	font-weight: 500 600;
+	font-display: swap;
+	src: url("/fonts/shantell-sans-latin.woff2") format("woff2");
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+		U+FEFF, U+FFFD;
+}
+
+:root {
+	--ff-body: "Figtree";
+	--ff-display: "Gabarito";
+	--ff-mono: "IBM Plex Mono";
+	--ff-hand: "Shantell Sans";
+}
+
+/* `dark:` utilities must follow the app theme (data-theme on <html>), not the
+   OS preference. The prefers-color-scheme branch only applies before a theme
+   has been set. Same rule as halosyahrul.com's globals.css. */
+@custom-variant dark {
+	&:where([data-theme="halo-dark"], [data-theme="halo-dark"] *) {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		&:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+			@slot;
+		}
+	}
+}
+
+@plugin "daisyui/theme" {
+	name: "halo-light";
+	default: true;
+	color-scheme: "light";
+
+	--color-base-100: #f4f7f0;
+	--color-base-200: #e8eee2;
+	--color-base-300: #dde5d6;
+	--color-base-content: #15241c;
+
+	--color-primary: #17794d;
+	--color-primary-content: #ffffff;
+	--color-secondary: #a94511;
+	--color-secondary-content: #ffffff;
+	--color-accent: #2a63bd;
+	--color-accent-content: #ffffff;
+
+	--color-neutral: #15241c;
+	--color-neutral-content: #f4f7f0;
+
+	--color-info: #2a63bd;
+	--color-info-content: #ffffff;
+	--color-success: #17794d;
+	--color-success-content: #ffffff;
+	--color-warning: #a94511;
+	--color-warning-content: #ffffff;
+	--color-error: #b53844;
+	--color-error-content: #ffffff;
+
+	--radius-selector: 999px;
+	--radius-field: 1rem;
+	--radius-box: 1.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+
+	--hs-card: #ffffff;
+	--hs-line: #dde5d6;
+	--hs-muted: #57665d;
+	--hs-brand-soft: #dcf0e3;
+	--hs-teal: #a94511;
+	--hs-teal-soft: #fbe6da;
+	--hs-rose: #b53844;
+	--hs-rose-soft: #fbe3e3;
+	--hs-lilac: #2a63bd;
+	--hs-lilac-soft: #e1eafa;
+	--hs-terminal: #15241c;
+	--hs-shadow: 0 1px 2px rgba(20, 45, 30, 0.04), 0 8px 24px rgba(20, 45, 30, 0.06);
+	--hs-shadow-lift: 0 16px 36px rgba(20, 45, 30, 0.13);
+}
+
+@plugin "daisyui/theme" {
+	name: "halo-dark";
+	prefersdark: true;
+	color-scheme: "dark";
+
+	--color-base-100: #0f1512;
+	--color-base-200: #161e19;
+	--color-base-300: #232d27;
+	--color-base-content: #e9f0ea;
+
+	--color-primary: #5fd39b;
+	--color-primary-content: #0f1512;
+	--color-secondary: #f29a6b;
+	--color-secondary-content: #0f1512;
+	--color-accent: #8fb6f2;
+	--color-accent-content: #0f1512;
+
+	--color-neutral: #e9f0ea;
+	--color-neutral-content: #0f1512;
+
+	--color-info: #8fb6f2;
+	--color-info-content: #0f1512;
+	--color-success: #5fd39b;
+	--color-success-content: #0f1512;
+	--color-warning: #f29a6b;
+	--color-warning-content: #0f1512;
+	--color-error: #e98a8f;
+	--color-error-content: #0f1512;
+
+	--radius-selector: 999px;
+	--radius-field: 1rem;
+	--radius-box: 1.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+
+	--hs-card: #161e19;
+	--hs-line: #232d27;
+	--hs-muted: #9aa89f;
+	--hs-brand-soft: #173326;
+	--hs-teal: #f29a6b;
+	--hs-teal-soft: #3a2416;
+	--hs-rose: #e98a8f;
+	--hs-rose-soft: #3a2224;
+	--hs-lilac: #8fb6f2;
+	--hs-lilac-soft: #1b2a44;
+	--hs-terminal: #0a0f0c;
+	--hs-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+	--hs-shadow-lift: 0 16px 36px rgba(0, 0, 0, 0.4);
+}
+
+/* Soft tokens as Tailwind colours. These point at the active theme's
+   variables, so light/dark switching needs no `dark:` variants. */
+@theme inline {
+	--color-card: var(--hs-card);
+	--color-line: var(--hs-line);
+	--color-muted: var(--hs-muted);
+	--color-brand: var(--color-primary);
+	--color-brand-soft: var(--hs-brand-soft);
+	--color-teal: var(--hs-teal);
+	--color-teal-soft: var(--hs-teal-soft);
+	--color-rose: var(--hs-rose);
+	--color-rose-soft: var(--hs-rose-soft);
+	--color-lilac: var(--hs-lilac);
+	--color-lilac-soft: var(--hs-lilac-soft);
+	--color-terminal: var(--hs-terminal);
+
+	--shadow-soft: var(--hs-shadow);
+
+	--font-sans: var(--ff-body), ui-sans-serif, system-ui, sans-serif;
+	--font-serif: var(--ff-display), ui-sans-serif, system-ui, sans-serif;
+	--font-display: var(--ff-display), ui-sans-serif, system-ui, sans-serif;
+	--font-mono: var(--ff-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+	--font-hand: var(--ff-hand), cursive;
+}
+
+@layer base {
+	html,
+	body {
+		height: 100%;
+	}
+
+	body {
+		font-family: var(--font-sans);
+		background: var(--color-base-100);
+		color: var(--color-base-content);
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	::selection {
+		background: var(--hs-brand-soft);
+		color: var(--color-base-content);
+	}
+
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--hs-line) transparent;
+	}
+}
+
+/* ---------- shared bits ---------- */
+
+.hs-card {
+	border: 1px solid var(--hs-line);
+	border-radius: 1.25rem;
+	background: var(--hs-card);
+	box-shadow: var(--hs-shadow);
+}
+
+.hs-menu {
+	border: 1px solid var(--hs-line);
+	border-radius: 1rem;
+	background: var(--hs-card);
+	box-shadow: var(--hs-shadow-lift);
+	padding: 0.375rem;
+}
+
+/* Focus ring used by icon buttons and inputs. */
+.focus-ring:focus-visible {
+	outline: 2px solid var(--color-primary);
+	outline-offset: 2px;
+}
+
+/* The document colour tokens: used by editor marks and block backgrounds. */
+.hs-tc-brand { color: var(--color-primary); }
+.hs-tc-teal { color: var(--hs-teal); }
+.hs-tc-lilac { color: var(--hs-lilac); }
+.hs-tc-rose { color: var(--hs-rose); }
+.hs-tc-muted { color: var(--hs-muted); }
+.hs-bg-brand { background-color: var(--hs-brand-soft); color: var(--color-base-content); }
+.hs-bg-teal { background-color: var(--hs-teal-soft); color: var(--color-base-content); }
+.hs-bg-lilac { background-color: var(--hs-lilac-soft); color: var(--color-base-content); }
+.hs-bg-rose { background-color: var(--hs-rose-soft); color: var(--color-base-content); }
+.hs-bg-muted { background-color: var(--color-base-300); color: var(--color-base-content); }

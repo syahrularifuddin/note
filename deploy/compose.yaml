@@ -1,0 +1,62 @@
+# Production stack on the VPS, next to halosyahrul.com. CI copies this file to the
+# deploy dir and runs `docker compose up -d` (see .github/workflows/deploy.yml).
+#
+# No public ports here: halosyahrul.com's Caddy owns 80/443 and reaches `note-api`
+# and `note-web` over the shared `edge` Docker network
+# (https://note.halosyahrul.com, /api/* to the API, the rest to the web app).
+#
+# Services are named note-* on purpose: compose registers each service name as a DNS
+# name on every network it joins, so a plain `web` here would answer for another
+# stack's `web` on the shared `edge` network and hijack that site.
+#
+# The password hash lives in .env in the deploy dir on the VPS (never in git) and is
+# mounted as a file instead of passed via `environment:` / `env_file:`, because an
+# argon2 hash is full of `$` and compose would try to interpolate it. The backend
+# reads it with its dotenv loader. The file is mounted read-only: the app never
+# writes it.
+services:
+  note-api:
+    image: ghcr.io/syahrularifuddin/note/backend:latest
+    volumes:
+      - ./.env:/app/.env:ro
+      # SQLite database + uploaded images. The rollout script chowns this to 65534.
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [default, edge]
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  note-web:
+    image: ghcr.io/syahrularifuddin/note/frontend:latest
+    depends_on:
+      note-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [default, edge]
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # Shared with halosyahrul.com's Caddy (and the other app stacks) on this VPS.
+  edge:
+    external: true
