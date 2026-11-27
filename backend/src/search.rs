@@ -1,0 +1,107 @@
+use axum::extract::{Query, State};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+
+use crate::error::ApiResult;
+use crate::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct SearchParams {
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchHit {
+    pub id: String,
+    pub title: String,
+    pub icon: Option<String>,
+    pub updated_at: i64,
+    pub snippet: Option<String>,
+}
+
+pub async fn search(
+    State(state): State<AppState>,
+    Query(params): Query<SearchParams>,
+) -> ApiResult<Json<Vec<SearchHit>>> {
+    let tokens = tokenize(params.q.unwrap_or_default().as_str());
+    if tokens.is_empty() {
+        return Ok(Json(recent(&state.db).await?));
+    }
+
+    // Prefix-match every token, ANDed. Tokens are alphanumeric only, so the
+    // expression cannot break out of FTS5 syntax.
+    let expression = tokens
+        .iter()
+        .map(|token| format!("\"{token}\"*"))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let rows: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
+        "SELECT p.id, p.title, p.icon, p.updated_at,
+                COALESCE(snippet(pages_fts, 1, '', '', ' … ', 16), '')
+         FROM pages_fts
+         JOIN pages p ON p.rowid = pages_fts.rowid
+         WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
+         ORDER BY bm25(pages_fts)
+         LIMIT 20",
+    )
+    .bind(expression)
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, title, icon, updated_at, snippet)| SearchHit {
+                id,
+                title,
+                icon,
+                updated_at,
+                snippet: (!snippet.trim().is_empty()).then_some(snippet),
+            })
+            .collect(),
+    ))
+}
+
+pub async fn recent(pool: &SqlitePool) -> ApiResult<Vec<SearchHit>> {
+    let rows: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT id, title, icon, updated_at FROM pages
+         WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 8",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, title, icon, updated_at)| SearchHit {
+            id,
+            title,
+            icon,
+            updated_at,
+            snippet: None,
+        })
+        .collect())
+}
+
+fn tokenize(query: &str) -> Vec<String> {
+    query
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|token| !token.is_empty())
+        .take(8)
+        .map(|token| token.to_lowercase().chars().take(64).collect::<String>())
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quotes_stay_out_of_the_fts_expression() {
+        assert_eq!(
+            tokenize("hello \"world\" OR *"),
+            vec!["hello", "world", "or"]
+        );
+        assert!(tokenize("!!! ***").is_empty());
+    }
+}
