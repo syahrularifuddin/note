@@ -257,7 +257,55 @@ async fn page_crud_and_version_conflicts() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(forced["version"], 3);
+    // Title/icon-only patches do not bump version, so nothing about the open
+    // editor's body state becomes stale.
+    assert_eq!(forced["version"], 2);
+    let (_, page) = json_call(
+        &app,
+        Method::GET,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(page["title"], "I meant this");
+}
+
+#[tokio::test]
+async fn title_only_patches_do_not_bump_the_version() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    let page = create_page(&app, &cookie, None, "Rename me").await;
+    let id = page["id"].as_str().unwrap();
+
+    let (status, result) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        Some(json!({ "force": true, "title": "Renamed from the sidebar" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        result["version"], 1,
+        "a rename must not invalidate open editors"
+    );
+
+    // A body edit still participates in optimistic concurrency.
+    let (status, result) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        Some(json!({
+            "version": 1,
+            "content": {"type": "doc", "content": [{"type": "paragraph"}]}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["version"], 2);
 }
 
 #[tokio::test]

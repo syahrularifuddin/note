@@ -195,9 +195,14 @@ pub async fn patch(
         Some(_) => return Err(ApiError::BadRequest("icon must be a string or null".into())),
     };
 
+    // Title/icon patches (sidebar rename, emoji) must not bump `version`: they
+    // would make an open editor's next autosave look like a conflict. Only body
+    // edits participate in optimistic concurrency.
+    let mut bump_version = false;
     // Content text is always derived here, never trusted from the client.
     let (content, content_text) = match body.content {
         Some(content) => {
+            bump_version = true;
             let bytes = serde_json::to_vec(&content).map_err(ApiError::internal)?;
             if bytes.len() > MAX_CONTENT_BYTES {
                 return Err(ApiError::PayloadTooLarge);
@@ -220,16 +225,18 @@ pub async fn patch(
         }
     }
 
+    let bump = i64::from(bump_version);
     let result = if force {
         sqlx::query(
             "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = ?,
-                    version = version + 1, updated_at = ?
+                    version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL",
         )
         .bind(&title)
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(bump)
         .bind(now)
         .bind(&id)
         .execute(&state.db)
@@ -237,13 +244,14 @@ pub async fn patch(
     } else {
         sqlx::query(
             "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = ?,
-                    version = version + 1, updated_at = ?
+                    version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL AND version = ?",
         )
         .bind(&title)
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(bump)
         .bind(now)
         .bind(&id)
         .bind(current.version)
@@ -265,7 +273,7 @@ pub async fn patch(
 
     Ok(Json(json!({
         "id": id,
-        "version": current.version + 1,
+        "version": current.version + bump,
         "updated_at": now,
     })))
 }
