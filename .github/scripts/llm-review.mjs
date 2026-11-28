@@ -36,6 +36,8 @@ export async function readStream(body) {
   };
   for await (const chunk of body) {
     buffer += decoder.decode(chunk, { stream: true });
+    // An endpoint that never sends a newline must not grow memory unbounded.
+    if (buffer.length > MAX_COMPLETION) throw new Error('LLM stream line too long');
     let newline;
     while ((newline = buffer.indexOf('\n')) !== -1) {
       handle(buffer.slice(0, newline).trim());

@@ -56,4 +56,5 @@ test('reads a streamed completion split across arbitrary chunk boundaries', asyn
   assert.equal(truncated.finish, 'length');
   await assert.rejects(readStream([new TextEncoder().encode('data: {"choices":[{"index":1,"delta":{}}]}\n')]));
   await assert.rejects(readStream([new TextEncoder().encode('data: not json\n')]));
+  await assert.rejects(readStream([new TextEncoder().encode('x'.repeat(200_001))]), /too long/);
 });
