@@ -32,6 +32,16 @@ note/
   it verbatim apart from two safety passes: link/image URLs are restricted to
   `http`, `https`, `mailto` (and local upload paths), and `content_text` is
   derived from the document for search.
+- **Markdown pages** are a second page kind, stored as
+  `{"type":"markdown","text":"..."}` in the same `content` column (no
+  migration). They open in a plain-text editor with Write / Split / Preview
+  modes, a formatting toolbar and shortcuts, list continuation on Enter, an
+  outline, image upload by paste or drop, `.md` import (sidebar or editor) and
+  export as `.md` or standalone `.html`. The text is stored verbatim; the
+  renderer (`frontend/src/lib/markdown/render.ts`, `marked` + `lowlight`) is the
+  trust boundary: raw HTML is shown as text and link/image schemes are filtered
+  the same way as in Tiptap documents. `/guide/markdown` is the syntax
+  reference.
 - **Saving** happens ~800 ms after the last change, plus on blur, tab hide,
   navigation and unload. `PATCH` carries the last seen `version`; a mismatch is
   a `409` and the UI offers "reload" or "overwrite" without discarding what you
@@ -225,7 +235,7 @@ cookie.
 | `POST /api/auth/logout`            | Clears the session                                 |
 | `GET /api/auth/me`                 | `401` when not signed in                           |
 | `GET /api/pages`                   | Whole tree, no bodies, ordered by position         |
-| `POST /api/pages`                  | Create (`parent_id`, `after_id`, `title`)           |
+| `POST /api/pages`                  | Create (`parent_id`, `after_id`, `title`, `kind`: `doc` or `markdown`) |
 | `GET /api/pages/{id}`              | Full page including JSON body and `version`         |
 | `PATCH /api/pages/{id}`            | Update title/icon/body; `version` guard, `409` on mismatch |
 | `POST /api/pages/{id}/move`        | New parent and `after_id`                          |
@@ -241,8 +251,8 @@ cookie.
 ## Not included
 
 Deliberately out of scope for this notebook: databases and table views,
-comments, templates, AI features, public sharing, import, Markdown export and
-favourites. Arbitrary block indentation (Tab on a plain paragraph) is not
+comments, templates, AI features, public sharing, Markdown import/export for
+block (Tiptap) pages, and favourites. Arbitrary block indentation (Tab on a plain paragraph) is not
 implemented either: Tab/Shift+Tab indent and outdent list items, and Backspace at
 the start of a list item or heading behaves like Notion.
 
@@ -251,4 +261,5 @@ the start of a list item or heading behaves like Notion.
 Single-user by design; there is no sharing or multi-user access. The password
 hash lives only in the VPS environment file. Uploads are private to the session,
 images are type-checked by their bytes, SVGs are refused, and link schemes in
-documents are restricted server-side as well as in the editor.
+documents are restricted server-side as well as in the editor. Markdown page
+text is stored as typed and sanitised at render time instead.
