@@ -1,5 +1,6 @@
 import type {
 	PageData,
+	PageKind,
 	PageSummary,
 	SearchHit,
 	TrashItem,
@@ -82,7 +83,12 @@ export const api = {
 	getPage(id: string) {
 		return request<PageData>(`/api/pages/${encodeURIComponent(id)}`);
 	},
-	createPage(input: { parent_id?: string | null; after_id?: string | null; title?: string }) {
+	createPage(input: {
+		parent_id?: string | null;
+		after_id?: string | null;
+		title?: string;
+		kind?: PageKind;
+	}) {
 		return request<PageData>('/api/pages', {
 			method: 'POST',
 			body: JSON.stringify(input)
