@@ -99,7 +99,7 @@ pub struct MovePage {
 pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PageSummary>>> {
     let rows: Vec<SummaryRow> = sqlx::query_as(
         "SELECT id, parent_id, title, icon, position, updated_at,
-                CASE WHEN json_extract(content, '$.type') = 'markdown' THEN 'markdown' ELSE 'doc' END
+                kind
          FROM pages WHERE deleted_at IS NULL ORDER BY position",
     )
     .fetch_all(&state.db)
@@ -149,9 +149,9 @@ pub async fn create(
         }
     }
 
-    let content = match body.kind.as_deref() {
-        None | Some("doc") => json!({"type": "doc", "content": []}),
-        Some("markdown") => json!({"type": "markdown", "text": ""}),
+    let (kind, content) = match body.kind.as_deref() {
+        None | Some("doc") => ("doc", json!({"type": "doc", "content": []})),
+        Some("markdown") => ("markdown", json!({"type": "markdown", "text": ""})),
         Some(_) => {
             return Err(ApiError::BadRequest(
                 "kind must be \"doc\" or \"markdown\"".into(),
@@ -165,13 +165,14 @@ pub async fn create(
     let position = position_for(&state.db, parent, body.after_id.as_deref(), None).await?;
 
     sqlx::query(
-        "INSERT INTO pages (id, parent_id, title, icon, content, content_text, position, version, created_at, updated_at)
-         VALUES (?, ?, ?, NULL, ?, '', ?, 1, ?, ?)",
+        "INSERT INTO pages (id, parent_id, title, icon, content, content_text, kind, position, version, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, '', ?, ?, 1, ?, ?)",
     )
     .bind(&id)
     .bind(parent)
     .bind(&title)
     .bind(content.to_string())
+    .bind(kind)
     .bind(&position)
     .bind(now)
     .bind(now)
@@ -189,6 +190,15 @@ pub async fn create(
         created_at: now,
         updated_at: now,
     }))
+}
+
+/// Mirrors content.type into the `kind` column (see migration 0002).
+fn page_kind(content: &Value) -> &'static str {
+    if content.get("type").and_then(Value::as_str) == Some("markdown") {
+        "markdown"
+    } else {
+        "doc"
+    }
 }
 
 pub async fn patch(
@@ -238,6 +248,7 @@ pub async fn patch(
         None => (current.content.clone(), None),
     };
     let content_json = serde_json::to_string(&content).map_err(ApiError::internal)?;
+    let kind = page_kind(&content);
 
     if !force {
         let expected = body
@@ -253,7 +264,7 @@ pub async fn patch(
     let bump = i64::from(bump_version);
     let result = if force {
         sqlx::query(
-            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text),
+            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text), kind = ?,
                     version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL",
         )
@@ -261,6 +272,7 @@ pub async fn patch(
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(kind)
         .bind(bump)
         .bind(now)
         .bind(&id)
@@ -268,7 +280,7 @@ pub async fn patch(
         .await?
     } else {
         sqlx::query(
-            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text),
+            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text), kind = ?,
                     version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL AND version = ?",
         )
@@ -276,6 +288,7 @@ pub async fn patch(
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(kind)
         .bind(bump)
         .bind(now)
         .bind(&id)
@@ -382,7 +395,7 @@ pub async fn trash(State(state): State<AppState>, Path(id): Path<String>) -> Api
 pub async fn trash_list(State(state): State<AppState>) -> ApiResult<Json<Vec<TrashItem>>> {
     let rows: Vec<TrashRow> = sqlx::query_as(
         "SELECT p.id, p.parent_id, p.title, p.icon, p.deleted_at,
-                CASE WHEN json_extract(p.content, '$.type') = 'markdown' THEN 'markdown' ELSE 'doc' END
+                p.kind
          FROM pages p
          LEFT JOIN pages parent ON parent.id = p.parent_id
          WHERE p.deleted_at IS NOT NULL
@@ -517,7 +530,7 @@ pub async fn load_page(pool: &SqlitePool, id: &str) -> ApiResult<Page> {
 async fn load_summary(pool: &SqlitePool, id: &str) -> ApiResult<PageSummary> {
     let row: Option<SummaryRow> = sqlx::query_as(
         "SELECT id, parent_id, title, icon, position, updated_at,
-                CASE WHEN json_extract(content, '$.type') = 'markdown' THEN 'markdown' ELSE 'doc' END
+                kind
          FROM pages WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)

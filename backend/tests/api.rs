@@ -519,6 +519,28 @@ async fn markdown_pages_store_raw_text_and_are_searchable() {
         .iter()
         .any(|hit| hit["id"] == id.as_str() && hit["kind"] == "markdown"));
 
+    // Duplicating a markdown page creates a doc and patches markdown into it:
+    // the stored kind must follow the body.
+    let copy = create_page(&app, &cookie, None, "Copy").await;
+    let copy_id = copy["id"].as_str().unwrap().to_string();
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{copy_id}"),
+        Some(&cookie),
+        Some(json!({"version": 1, "content": {"type": "markdown", "text": "copied"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = json_call(&app, Method::GET, "/api/pages", Some(&cookie), None).await;
+    let copied = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|page| page["id"] == copy_id.as_str())
+        .unwrap();
+    assert_eq!(copied["kind"], "markdown");
+
     // A title-only rename must keep the body in the search index.
     let (status, _) = json_call(
         &app,

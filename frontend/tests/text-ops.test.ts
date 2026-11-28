@@ -1,5 +1,5 @@
 // @ts-nocheck -- run by Node directly; the app has no @types/node
-// Run: node --test tests/   (Node 22.6+ strips the TypeScript types)
+// Run: npm test (Node 22.6+; the flag is a no-op where type stripping is default)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {

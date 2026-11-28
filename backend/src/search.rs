@@ -41,7 +41,7 @@ pub async fn search(
     let rows: Vec<(String, String, Option<String>, i64, String, String)> = sqlx::query_as(
         "SELECT p.id, p.title, p.icon, p.updated_at,
                 COALESCE(snippet(pages_fts, 1, '', '', ' … ', 16), ''),
-                CASE WHEN json_extract(p.content, '$.type') = 'markdown' THEN 'markdown' ELSE 'doc' END
+                p.kind
          FROM pages_fts
          JOIN pages p ON p.rowid = pages_fts.rowid
          WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
@@ -69,7 +69,7 @@ pub async fn search(
 pub async fn recent(pool: &SqlitePool) -> ApiResult<Vec<SearchHit>> {
     let rows: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
         "SELECT id, title, icon, updated_at,
-                CASE WHEN json_extract(content, '$.type') = 'markdown' THEN 'markdown' ELSE 'doc' END
+                kind
          FROM pages
          WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 8",
     )

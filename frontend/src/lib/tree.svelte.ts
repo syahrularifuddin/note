@@ -111,8 +111,12 @@ export const tree = {
 	/** Creates a markdown page holding `text` (the "Import .md" path). */
 	async importMarkdown(parentId: string | null, title: string, text: string) {
 		const page = await api.createPage({ parent_id: parentId, title, kind: 'markdown' });
+		let saved: { version: number; updated_at: number };
 		try {
-			await api.patchPage(page.id, { version: page.version, content: { type: 'markdown', text } });
+			saved = await api.patchPage(page.id, {
+				version: page.version,
+				content: { type: 'markdown', text }
+			});
 		} catch (err) {
 			// Don't leave an empty page behind; the file is still on disk to retry.
 			await api.deleteForever(page.id).catch(() => {});
@@ -120,7 +124,8 @@ export const tree = {
 		}
 		if (parentId) this.expand(parentId);
 		await this.refresh();
-		return page;
+		// The patch bumped the version: return what the server now holds.
+		return { ...page, ...saved, content: { type: 'markdown' as const, text } };
 	},
 	async rename(id: string, title: string) {
 		// Title-only patches do not touch `version`: they cannot clobber a body.
