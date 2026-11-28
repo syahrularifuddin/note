@@ -1,11 +1,23 @@
-//! Server-side handling of the editor document.
+//! Server-side handling of the page body.
 //!
-//! The body is one Tiptap JSON document. The backend does not pretend to
-//! understand every node; it only does the two things a server must do for
-//! safety and search:
+//! A body is either a Tiptap JSON document or a markdown page
+//! (`{"type":"markdown","text":...}`).
+//!
+//! For Tiptap documents the backend does not pretend to understand every node;
+//! it only does the two things a server must do for safety and search:
 //!   * restrict link/image URLs to safe schemes (`javascript:` never lands in
 //!     the database, even if a buggy client sends it), and
 //!   * derive plain text for FTS5.
+//!
+//! Markdown text is deliberately stored exactly as typed. It is source code
+//! the user edits, and a note can legitimately contain `<script>` or
+//! `javascript:` inside a code block or as an example. Rewriting it on save
+//! would corrupt that text. Instead, the only code that turns markdown into
+//! HTML, `frontend/src/lib/markdown/render.ts`, escapes all raw HTML and
+//! applies the same link/image scheme rules as `safe_link`/`safe_image_src`
+//! below. `frontend/tests/render.test.ts` pins that behaviour. Nothing else
+//! renders markdown text as HTML; FTS snippets are escaped like any other
+//! page.
 
 use serde_json::{json, Value};
 
@@ -24,8 +36,7 @@ pub fn prepare(mut content: Value) -> Result<(Value, String), String> {
     Ok((content, text))
 }
 
-/// Markdown is stored verbatim: the frontend renderer is the trust boundary
-/// (raw HTML escaped, link schemes filtered at render time).
+/// Markdown is stored verbatim; see the module docs for where it is sanitised.
 fn prepare_markdown(content: &Value) -> Result<(Value, String), String> {
     let Some(markdown) = content.get("text").and_then(Value::as_str) else {
         return Err("markdown content needs a string `text`".into());
