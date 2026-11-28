@@ -90,8 +90,7 @@ export const CodeBlock = CodeBlockLowlight.extend({
 			return {
 				dom,
 				contentDOM: code,
-				// the header is our own UI: keep ProseMirror from eating its clicks
-				// (closing the select) or re-rendering when "Copied" changes its text
+				// header is plain UI, not document content
 				stopEvent: (event) => header.contains(event.target as Node),
 				ignoreMutation: (mutation) =>
 					mutation.type !== 'selection' && !code.contains(mutation.target),
