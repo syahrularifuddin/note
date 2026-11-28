@@ -90,6 +90,10 @@ export const CodeBlock = CodeBlockLowlight.extend({
 			return {
 				dom,
 				contentDOM: code,
+				// header is plain UI, not document content
+				stopEvent: (event) => header.contains(event.target as Node),
+				ignoreMutation: (mutation) =>
+					mutation.type !== 'selection' && !code.contains(mutation.target),
 				update(updated) {
 					if (updated.type !== current.type) return false;
 					current = updated;
