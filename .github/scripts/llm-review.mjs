@@ -105,7 +105,10 @@ export async function main() {
     });
     if (!response.ok) throw new Error(`LLM API failed: ${response.status}`);
     const completion = await response.json();
-    if (completion.choices?.length !== 1 || completion.choices[0].finish_reason !== 'stop') throw new Error(`Incomplete LLM response (finish_reason: ${completion.choices?.[0]?.finish_reason})`);
+    if (completion.choices?.length !== 1 || completion.choices[0].finish_reason !== 'stop') {
+      const finish = String(completion.choices?.[0]?.finish_reason ?? 'unknown').replace(/[^\w.-]/g, '').slice(0, 40);
+      throw new Error(`Incomplete LLM response (finish_reason: ${finish})`);
+    }
     const review = validateReview(JSON.parse(completion.choices[0].message.content), files.map(f => f.filename));
     const marker = `<!-- ai-review:${sha} -->`;
     const reviews = await gh(`${repo}/pulls/${number}/reviews?per_page=100`);
