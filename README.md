@@ -172,12 +172,11 @@ note.{$DOMAIN} {
 
 Then `git push` ships.
 
-**Image names.** There was no `git remote` in this working copy when the project
-was created, so the GHCR path is assumed to be
-`ghcr.io/syahrularifuddin/note/{backend,frontend}`. If the GitHub repository has a
-different name, update `deploy/compose.yaml` (both `image:` lines) and the two
-tags in `.github/workflows/deploy.yml`; CI lowercases the repository name
-automatically.
+**Image names.** The GHCR path is `ghcr.io/syahrularifuddin/note/{backend,frontend}`,
+matching the repository name. If you fork or rename the repo, update
+`deploy/compose.yaml` (both `image:` lines) and the two tags in
+`.github/workflows/deploy.yml`; CI derives the name from the repository and
+lowercases it automatically.
 
 ### Rollback
 
