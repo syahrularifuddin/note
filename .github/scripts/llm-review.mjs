@@ -92,7 +92,21 @@ export async function main() {
     const base = process.env.LLM_BASE_URL || 'https://midas-stage.telkomdigital.id/karpathy';
     const url = new URL(`${base.replace(/\/$/, '')}/chat/completions`);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('LLM endpoint must be HTTPS');
-    const response = await fetch(url, {
+    // The gateway sometimes drops long requests ("fetch failed"); retry those
+    // and 5xx answers a few times. Anything else still fails closed below.
+    let response;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        response = await fetch(url, llmRequest());
+        if (response.status < 500 || attempt === 3) break;
+        process.stderr.write(`LLM API ${response.status}, retrying (attempt ${attempt})\n`);
+      } catch (error) {
+        if (!(error instanceof TypeError) || attempt === 3) throw error;
+        const code = String(error.cause?.code ?? error.cause?.name ?? 'unknown').replace(/[^\w.-]/g, '').slice(0, 40);
+        process.stderr.write(`LLM request failed (${code}), retrying (attempt ${attempt})\n`);
+      }
+    }
+    function llmRequest() { return {
       method: 'POST', signal: AbortSignal.timeout(180_000),
       headers: { Authorization: `Bearer ${LLM_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: process.env.LLM_MODEL || 'dpe/alias/deepseek-flash', temperature: 0,
@@ -102,7 +116,7 @@ export async function main() {
           { role: 'user', content: JSON.stringify({ diff, contexts }) }
         ]
       })
-    });
+    }; }
     if (!response.ok) throw new Error(`LLM API failed: ${response.status}`);
     const completion = await response.json();
     if (completion.choices?.length !== 1 || completion.choices[0].finish_reason !== 'stop') {
