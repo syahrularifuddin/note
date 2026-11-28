@@ -185,7 +185,8 @@
 					emptyNodeClass: 'is-empty',
 					placeholder: ({ node }) => {
 						if (node.type.name === 'heading') return `Heading ${node.attrs.level}`;
-						if (node.type.name === 'codeBlock') return 'Code';
+						// the node view's header sits where ::before would draw
+						if (node.type.name === 'codeBlock') return '';
 						return "Type '/' for commands";
 					}
 				}),
