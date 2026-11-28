@@ -97,7 +97,7 @@ jobs:
               echo "ERROR: $DEPLOY_DIR/.env is missing. Create it from deploy/.env.example first." >&2
               exit 1
             fi
-            if ! grep -Eq '^NOTE_PASSWORD_HASH=..+' .env; then
+            if ! sudo grep -Eq '^NOTE_PASSWORD_HASH=..+' .env; then
               echo "ERROR: NOTE_PASSWORD_HASH is empty in $DEPLOY_DIR/.env." >&2
               exit 1
             fi
