@@ -128,10 +128,10 @@ export async function main() {
     const base = process.env.LLM_BASE_URL || 'https://midas-stage.telkomdigital.id/karpathy';
     const url = new URL(`${base.replace(/\/$/, '')}/chat/completions`);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('LLM endpoint must be HTTPS');
-    // Reasoning models can spend >16k tokens thinking before answering.
-    // LLM_MAX_TOKENS lowers this if the gateway rejects the default.
-    const rawMaxTokens = process.env.LLM_MAX_TOKENS;
-    const maxTokens = rawMaxTokens === undefined || rawMaxTokens === '' ? 32000 : Number(rawMaxTokens);
+    // Reasoning models can spend >16k tokens thinking before answering; the
+    // LLM_MAX_TOKENS repo variable raises the budget where the gateway allows.
+    const rawMaxTokens = (process.env.LLM_MAX_TOKENS ?? '').trim();
+    const maxTokens = rawMaxTokens === '' ? 16000 : Number(rawMaxTokens);
     if (!Number.isInteger(maxTokens) || maxTokens < 1000 || maxTokens > 128000) throw new Error('Invalid LLM_MAX_TOKENS');
     // The gateway sometimes drops long requests ("fetch failed"); retry those
     // and 5xx answers a few times. Anything else still fails closed below.
