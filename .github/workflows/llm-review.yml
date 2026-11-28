@@ -53,6 +53,7 @@ jobs:
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL || 'https://midas-stage.telkomdigital.id/karpathy' }}
           LLM_MODEL: ${{ vars.LLM_MODEL || 'dpe/alias/deepseek-flash' }}
           LLM_MAX_TOKENS: ${{ vars.LLM_MAX_TOKENS }}
+          LLM_TEMPERATURE: ${{ vars.LLM_TEMPERATURE }}
           WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
           CI_WORKFLOW: ci.yml
           REPOSITORY: ${{ github.repository }}
