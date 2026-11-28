@@ -57,4 +57,6 @@ test('reads a streamed completion split across arbitrary chunk boundaries', asyn
   await assert.rejects(readStream([new TextEncoder().encode('data: {"choices":[{"index":1,"delta":{}}]}\n')]));
   await assert.rejects(readStream([new TextEncoder().encode('data: not json\n')]));
   await assert.rejects(readStream([new TextEncoder().encode('x'.repeat(200_001))]), /too long/);
+  const many = 'data: {"choices":[{"index":0,"delta":{"content":"a"}}]}\n\n'.repeat(5000) + 'data:\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n';
+  assert.deepEqual(await readStream([new TextEncoder().encode(many)]), { content: 'a'.repeat(5000), finish: 'stop' });
 });
