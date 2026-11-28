@@ -38,6 +38,7 @@ export type TrashItem = {
 	title: string;
 	icon: string | null;
 	deleted_at: number;
+	kind: PageKind;
 };
 
 export type SearchHit = {
@@ -46,6 +47,7 @@ export type SearchHit = {
 	icon: string | null;
 	updated_at: number;
 	snippet: string | null;
+	kind: PageKind;
 };
 
 export type UploadResult = {

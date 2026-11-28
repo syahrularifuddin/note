@@ -10,6 +10,18 @@ test('raw HTML is escaped, never rendered', () => {
 	assert.ok(html.includes('&lt;script&gt;'));
 });
 
+test('tags marked does not lex as HTML are still escaped', () => {
+	for (const src of [
+		'<img/src=x onerror=alert(1)>',
+		'a <svg/onload=alert(1)> b',
+		'<details/open/ontoggle=alert(1)>',
+		'***<i/onx=1>***'
+	]) {
+		const html = renderMarkdown(src);
+		assert.ok(!/<(img|svg|details|i)[\s/]/.test(html), html);
+	}
+});
+
 test('unsafe link and image schemes are dropped', () => {
 	const html = renderMarkdown(
 		'[a](javascript:alert(1)) [b](JaVaScRiPt:x) [c](data:text/html,x) ![d](javascript:x) [e](https://ok.example)'
