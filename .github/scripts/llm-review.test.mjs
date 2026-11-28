@@ -51,12 +51,14 @@ test('reads a streamed completion split across arbitrary chunk boundaries', asyn
   const bytes = new TextEncoder().encode(events);
   const chunks = [bytes.slice(0, 7), bytes.slice(7, 60), bytes.slice(60)];
   const result = await readStream((async function* () { yield* chunks; })());
-  assert.deepEqual(result, { content: '{"a":1}', finish: 'stop' });
+  assert.deepEqual(result, { content: '{"a":1}', finish: 'stop', reasoning: 0 });
   const truncated = await readStream([new TextEncoder().encode('data: {"choices":[{"index":0,"delta":{"content":"{"},"finish_reason":"length"}]}')]);
   assert.equal(truncated.finish, 'length');
+  const thought = await readStream([new TextEncoder().encode('data: {"choices":[{"index":0,"delta":{"reasoning_content":"hmm"}}]}\ndata: {"choices":[{"index":0,"delta":{"content":"{}"},"finish_reason":"stop"}]}\n')]);
+  assert.deepEqual(thought, { content: '{}', finish: 'stop', reasoning: 3 });
   await assert.rejects(readStream([new TextEncoder().encode('data: {"choices":[{"index":1,"delta":{}}]}\n')]));
   await assert.rejects(readStream([new TextEncoder().encode('data: not json\n')]));
   await assert.rejects(readStream([new TextEncoder().encode('x'.repeat(200_001))]), /too long/);
   const many = 'data: {"choices":[{"index":0,"delta":{"content":"a"}}]}\n\n'.repeat(5000) + 'data:\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n';
-  assert.deepEqual(await readStream([new TextEncoder().encode(many)]), { content: 'a'.repeat(5000), finish: 'stop' });
+  assert.deepEqual(await readStream([new TextEncoder().encode(many)]), { content: 'a'.repeat(5000), finish: 'stop', reasoning: 0 });
 });
