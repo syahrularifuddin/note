@@ -7,18 +7,32 @@
 //!     the database, even if a buggy client sends it), and
 //!   * derive plain text for FTS5.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const MAX_TEXT: usize = 200_000;
 
 /// Returns the sanitized document and its plain-text projection.
 pub fn prepare(mut content: Value) -> Result<(Value, String), String> {
+    if content.get("type").and_then(Value::as_str) == Some("markdown") {
+        return prepare_markdown(&content);
+    }
     if content.get("type").and_then(Value::as_str) != Some("doc") {
         return Err("content must be a Tiptap document object".into());
     }
     let mut text = String::new();
     walk(&mut content, &mut text);
     Ok((content, text))
+}
+
+/// Markdown is stored verbatim: the frontend renderer is the trust boundary
+/// (raw HTML escaped, link schemes filtered at render time).
+fn prepare_markdown(content: &Value) -> Result<(Value, String), String> {
+    let Some(markdown) = content.get("text").and_then(Value::as_str) else {
+        return Err("markdown content needs a string `text`".into());
+    };
+    let mut text = String::new();
+    push_text(&mut text, markdown);
+    Ok((json!({"type": "markdown", "text": markdown}), text))
 }
 
 fn walk(node: &mut Value, text: &mut String) {
@@ -131,7 +145,6 @@ fn push_text(out: &mut String, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn extracts_text_and_titles() {
@@ -188,5 +201,31 @@ mod tests {
     #[test]
     fn rejects_non_documents() {
         assert!(prepare(json!({"type": "paragraph"})).is_err());
+    }
+
+    #[test]
+    fn accepts_markdown_and_drops_extra_keys() {
+        let (doc, text) =
+            prepare(json!({"type": "markdown", "text": "# Hi\n[x](javascript:1)", "extra": 1}))
+                .unwrap();
+        assert_eq!(
+            doc,
+            json!({"type": "markdown", "text": "# Hi\n[x](javascript:1)"})
+        );
+        assert_eq!(text, "# Hi\n[x](javascript:1)");
+    }
+
+    #[test]
+    fn rejects_markdown_without_string_text() {
+        assert!(prepare(json!({"type": "markdown"})).is_err());
+        assert!(prepare(json!({"type": "markdown", "text": 5})).is_err());
+    }
+
+    #[test]
+    fn clips_markdown_text_projection() {
+        let long = "a".repeat(MAX_TEXT + 10);
+        let (doc, text) = prepare(json!({"type": "markdown", "text": long})).unwrap();
+        assert_eq!(text.len(), MAX_TEXT);
+        assert_eq!(doc["text"].as_str().unwrap().len(), MAX_TEXT + 10);
     }
 }
