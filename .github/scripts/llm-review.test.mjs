@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { main, validateReview  } from './llm-review.mjs';
+import { main, readStream, validateReview } from './llm-review.mjs';
 
 test('accepts structured approval and actionable rejection', () => {
   assert.equal(validateReview({ decision: 'approve', summary: 'No defects found', findings: [] }, []).decision, 'approve');
@@ -43,4 +43,17 @@ test('status gate uses separate credentials and fails closed on invalid CI or st
     globalThis.fetch = originalFetch;
     process.env = saved;
   }
+});
+
+test('reads a streamed completion split across arbitrary chunk boundaries', async() => {
+  const events = [': keep-alive', '', 'data: {"choices":[{"index":0,"delta":{"content":"{\\"a\\":"}}]}', '',
+    'data: {"choices":[{"index":0,"delta":{"content":"1}"},"finish_reason":"stop"}]}', '', 'data: [DONE]', ''].join('\n');
+  const bytes = new TextEncoder().encode(events);
+  const chunks = [bytes.slice(0, 7), bytes.slice(7, 60), bytes.slice(60)];
+  const result = await readStream((async function* () { yield* chunks; })());
+  assert.deepEqual(result, { content: '{"a":1}', finish: 'stop' });
+  const truncated = await readStream([new TextEncoder().encode('data: {"choices":[{"index":0,"delta":{"content":"{"},"finish_reason":"length"}]}')]);
+  assert.equal(truncated.finish, 'length');
+  await assert.rejects(readStream([new TextEncoder().encode('data: {"choices":[{"index":1,"delta":{}}]}\n')]));
+  await assert.rejects(readStream([new TextEncoder().encode('data: not json\n')]));
 });
