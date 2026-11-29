@@ -1,4 +1,4 @@
-import { Marked, type Tokens } from 'marked';
+import { Marked, type Token, type Tokens } from 'marked';
 import { common, createLowlight } from 'lowlight';
 
 // Markdown text is stored verbatim, so this renderer is the trust boundary:
@@ -77,14 +77,23 @@ export function slugify(text: string): string {
 
 export type Heading = { depth: number; text: string; id: string };
 
-function createMarked(slugs: Map<string, number>) {
-	const uniqueSlug = (text: string) => {
-		const base = slugify(text);
-		const seen = slugs.get(base) ?? 0;
-		slugs.set(base, seen + 1);
-		return seen ? `${base}-${seen}` : base;
-	};
+/** Slug of `text`, suffixed until no earlier heading has used it. */
+function uniqueSlug(seen: Set<string>, text: string): string {
+	const base = slugify(text);
+	let id = base;
+	for (let n = 1; seen.has(id); n++) id = `${base}-${n}`;
+	seen.add(id);
+	return id;
+}
 
+/** Heading text without inline markdown (`**`, backticks, link syntax). */
+function plainText(tokens: Token[]): string {
+	return tokens
+		.map((t) => ('tokens' in t && t.tokens ? plainText(t.tokens) : 'text' in t ? String(t.text) : ''))
+		.join('');
+}
+
+function createMarked(slugs: Set<string>) {
 	return new Marked({
 		gfm: true,
 		breaks: false,
@@ -93,7 +102,7 @@ function createMarked(slugs: Map<string, number>) {
 				return escapeHtml(text);
 			},
 			heading({ tokens, depth, text }: Tokens.Heading) {
-				const id = uniqueSlug(text);
+				const id = uniqueSlug(slugs, text);
 				return `<h${depth} id="${escapeHtml(id)}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
 			},
 			link({ href, title, tokens }: Tokens.Link) {
@@ -123,22 +132,19 @@ function createMarked(slugs: Map<string, number>) {
 
 /** Renders untrusted markdown to HTML that is safe to put in {@html}. */
 export function renderMarkdown(source: string): string {
-	return createMarked(new Map()).parse(source, { async: false }) as string;
+	return createMarked(new Set()).parse(source, { async: false }) as string;
 }
 
 /** Headings in document order, with the same ids renderMarkdown assigns. */
 export function extractHeadings(source: string): Heading[] {
-	const slugs = new Map<string, number>();
+	const slugs = new Set<string>();
 	const out: Heading[] = [];
 	const marked = createMarked(slugs);
 	// walkTokens visits nested tokens (quotes, lists) in render order, so the
 	// counters match the ids renderMarkdown assigns.
 	marked.walkTokens(marked.lexer(source), (token) => {
 		if (token.type !== 'heading') return;
-		const base = slugify(token.text);
-		const seen = slugs.get(base) ?? 0;
-		slugs.set(base, seen + 1);
-		out.push({ depth: token.depth, text: token.text, id: seen ? `${base}-${seen}` : base });
+		out.push({ depth: token.depth, text: plainText(token.tokens ?? []), id: uniqueSlug(slugs, token.text) });
 	});
 	return out;
 }

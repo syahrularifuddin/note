@@ -56,3 +56,15 @@ test('outline ids match nested headings', () => {
 	const src = '> # A\n\n# A';
 	assert.deepEqual(extractHeadings(src).map((h) => h.id), ['a', 'a-1']);
 });
+
+test('heading ids stay unique when a heading looks like a suffixed duplicate', () => {
+	const src = '# A\n\n# A\n\n# A-1';
+	const ids = extractHeadings(src).map((h) => h.id);
+	assert.equal(new Set(ids).size, 3);
+	const html = renderMarkdown(src);
+	for (const id of ids) assert.ok(html.includes(`id="${id}"`), id);
+});
+
+test('outline text drops inline markdown', () => {
+	assert.equal(extractHeadings('# Hi **there** `x` [y](https://a.example)')[0].text, 'Hi there x y');
+});
