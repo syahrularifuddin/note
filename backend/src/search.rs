@@ -18,6 +18,7 @@ pub struct SearchHit {
     pub icon: Option<String>,
     pub updated_at: i64,
     pub snippet: Option<String>,
+    pub kind: String,
 }
 
 pub async fn search(
@@ -37,9 +38,10 @@ pub async fn search(
         .collect::<Vec<_>>()
         .join(" ");
 
-    let rows: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
+    let rows: Vec<(String, String, Option<String>, i64, String, String)> = sqlx::query_as(
         "SELECT p.id, p.title, p.icon, p.updated_at,
-                COALESCE(snippet(pages_fts, 1, '', '', ' … ', 16), '')
+                COALESCE(snippet(pages_fts, 1, '', '', ' … ', 16), ''),
+                p.kind
          FROM pages_fts
          JOIN pages p ON p.rowid = pages_fts.rowid
          WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
@@ -52,32 +54,36 @@ pub async fn search(
 
     Ok(Json(
         rows.into_iter()
-            .map(|(id, title, icon, updated_at, snippet)| SearchHit {
+            .map(|(id, title, icon, updated_at, snippet, kind)| SearchHit {
                 id,
                 title,
                 icon,
                 updated_at,
                 snippet: (!snippet.trim().is_empty()).then_some(snippet),
+                kind,
             })
             .collect(),
     ))
 }
 
 pub async fn recent(pool: &SqlitePool) -> ApiResult<Vec<SearchHit>> {
-    let rows: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT id, title, icon, updated_at FROM pages
+    let rows: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
+        "SELECT id, title, icon, updated_at,
+                kind
+         FROM pages
          WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 8",
     )
     .fetch_all(pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, title, icon, updated_at)| SearchHit {
+        .map(|(id, title, icon, updated_at, kind)| SearchHit {
             id,
             title,
             icon,
             updated_at,
             snippet: None,
+            kind,
         })
         .collect())
 }
