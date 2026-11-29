@@ -12,9 +12,15 @@ use crate::error::{ApiError, ApiResult};
 use crate::position;
 use crate::AppState;
 
-const EMPTY_DOC: &str = r#"{"type":"doc","content":[]}"#;
-
-type SummaryRow = (String, Option<String>, String, Option<String>, String, i64);
+type SummaryRow = (
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    String,
+    i64,
+    String,
+);
 type PageRow = (
     String,
     Option<String>,
@@ -26,7 +32,7 @@ type PageRow = (
     i64,
     i64,
 );
-type TrashRow = (String, Option<String>, String, Option<String>, i64);
+type TrashRow = (String, Option<String>, String, Option<String>, i64, String);
 const MAX_TITLE_CHARS: usize = 1000;
 const MAX_ICON_CHARS: usize = 32;
 const MAX_CONTENT_BYTES: usize = 4 * 1024 * 1024;
@@ -39,6 +45,8 @@ pub struct PageSummary {
     pub icon: Option<String>,
     pub position: String,
     pub updated_at: i64,
+    /// "doc" (Tiptap) or "markdown", derived from `content.type`.
+    pub kind: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,6 +69,7 @@ pub struct TrashItem {
     pub title: String,
     pub icon: Option<String>,
     pub deleted_at: i64,
+    pub kind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -68,6 +77,8 @@ pub struct CreatePage {
     pub parent_id: Option<String>,
     pub after_id: Option<String>,
     pub title: Option<String>,
+    /// "doc" (default) or "markdown".
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,7 +98,8 @@ pub struct MovePage {
 
 pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PageSummary>>> {
     let rows: Vec<SummaryRow> = sqlx::query_as(
-        "SELECT id, parent_id, title, icon, position, updated_at
+        "SELECT id, parent_id, title, icon, position, updated_at,
+                kind
          FROM pages WHERE deleted_at IS NULL ORDER BY position",
     )
     .fetch_all(&state.db)
@@ -95,13 +107,14 @@ pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PageSumma
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, parent_id, title, icon, position, updated_at)| PageSummary {
+                |(id, parent_id, title, icon, position, updated_at, kind)| PageSummary {
                     id,
                     parent_id,
                     title,
                     icon,
                     position,
                     updated_at,
+                    kind,
                 },
             )
             .collect(),
@@ -136,19 +149,30 @@ pub async fn create(
         }
     }
 
+    let (kind, content) = match body.kind.as_deref() {
+        None | Some("doc") => ("doc", json!({"type": "doc", "content": []})),
+        Some("markdown") => ("markdown", json!({"type": "markdown", "text": ""})),
+        Some(_) => {
+            return Err(ApiError::BadRequest(
+                "kind must be \"doc\" or \"markdown\"".into(),
+            ))
+        }
+    };
+
     let id = Uuid::new_v4().to_string();
     let now = db::now_ms();
     let title = clip(body.title.unwrap_or_default(), MAX_TITLE_CHARS);
     let position = position_for(&state.db, parent, body.after_id.as_deref(), None).await?;
 
     sqlx::query(
-        "INSERT INTO pages (id, parent_id, title, icon, content, content_text, position, version, created_at, updated_at)
-         VALUES (?, ?, ?, NULL, ?, '', ?, 1, ?, ?)",
+        "INSERT INTO pages (id, parent_id, title, icon, content, content_text, kind, position, version, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, '', ?, ?, 1, ?, ?)",
     )
     .bind(&id)
     .bind(parent)
     .bind(&title)
-    .bind(EMPTY_DOC)
+    .bind(content.to_string())
+    .bind(kind)
     .bind(&position)
     .bind(now)
     .bind(now)
@@ -160,12 +184,21 @@ pub async fn create(
         parent_id: parent.map(str::to_string),
         title,
         icon: None,
-        content: serde_json::json!({"type": "doc", "content": []}),
+        content,
         position,
         version: 1,
         created_at: now,
         updated_at: now,
     }))
+}
+
+/// Mirrors content.type into the `kind` column (see migration 0002).
+fn page_kind(content: &Value) -> &'static str {
+    if content.get("type").and_then(Value::as_str) == Some("markdown") {
+        "markdown"
+    } else {
+        "doc"
+    }
 }
 
 pub async fn patch(
@@ -208,11 +241,14 @@ pub async fn patch(
                 return Err(ApiError::PayloadTooLarge);
             }
             let (content, text) = content::prepare(content).map_err(ApiError::BadRequest)?;
-            (content, text)
+            (content, Some(text))
         }
-        None => (current.content.clone(), String::new()),
+        // None keeps the stored search text: a rename must not drop the body
+        // from the FTS index.
+        None => (current.content.clone(), None),
     };
     let content_json = serde_json::to_string(&content).map_err(ApiError::internal)?;
+    let kind = page_kind(&content);
 
     if !force {
         let expected = body
@@ -228,7 +264,7 @@ pub async fn patch(
     let bump = i64::from(bump_version);
     let result = if force {
         sqlx::query(
-            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = ?,
+            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text), kind = ?,
                     version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL",
         )
@@ -236,6 +272,7 @@ pub async fn patch(
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(kind)
         .bind(bump)
         .bind(now)
         .bind(&id)
@@ -243,7 +280,7 @@ pub async fn patch(
         .await?
     } else {
         sqlx::query(
-            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = ?,
+            "UPDATE pages SET title = ?, icon = ?, content = ?, content_text = COALESCE(?, content_text), kind = ?,
                     version = version + ?, updated_at = ?
              WHERE id = ? AND deleted_at IS NULL AND version = ?",
         )
@@ -251,6 +288,7 @@ pub async fn patch(
         .bind(&icon)
         .bind(&content_json)
         .bind(&content_text)
+        .bind(kind)
         .bind(bump)
         .bind(now)
         .bind(&id)
@@ -356,7 +394,8 @@ pub async fn trash(State(state): State<AppState>, Path(id): Path<String>) -> Api
 
 pub async fn trash_list(State(state): State<AppState>) -> ApiResult<Json<Vec<TrashItem>>> {
     let rows: Vec<TrashRow> = sqlx::query_as(
-        "SELECT p.id, p.parent_id, p.title, p.icon, p.deleted_at
+        "SELECT p.id, p.parent_id, p.title, p.icon, p.deleted_at,
+                p.kind
          FROM pages p
          LEFT JOIN pages parent ON parent.id = p.parent_id
          WHERE p.deleted_at IS NOT NULL
@@ -367,12 +406,13 @@ pub async fn trash_list(State(state): State<AppState>) -> ApiResult<Json<Vec<Tra
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, parent_id, title, icon, deleted_at)| TrashItem {
+            .map(|(id, parent_id, title, icon, deleted_at, kind)| TrashItem {
                 id,
                 parent_id,
                 title,
                 icon,
                 deleted_at,
+                kind,
             })
             .collect(),
     ))
@@ -489,13 +529,14 @@ pub async fn load_page(pool: &SqlitePool, id: &str) -> ApiResult<Page> {
 
 async fn load_summary(pool: &SqlitePool, id: &str) -> ApiResult<PageSummary> {
     let row: Option<SummaryRow> = sqlx::query_as(
-        "SELECT id, parent_id, title, icon, position, updated_at
+        "SELECT id, parent_id, title, icon, position, updated_at,
+                kind
          FROM pages WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some((id, parent_id, title, icon, position, updated_at)) = row else {
+    let Some((id, parent_id, title, icon, position, updated_at, kind)) = row else {
         return Err(ApiError::NotFound);
     };
     Ok(PageSummary {
@@ -505,6 +546,7 @@ async fn load_summary(pool: &SqlitePool, id: &str) -> ApiResult<PageSummary> {
         icon,
         position,
         updated_at,
+        kind,
     })
 }
 
