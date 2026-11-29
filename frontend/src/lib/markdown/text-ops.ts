@@ -60,15 +60,23 @@ export function prefixLines({ value, from, to }: TextState, prefix: string): Edi
 	const lines = value.slice(start, end).split('\n');
 	const numbered = prefix === '1. ';
 	const strip = prefix.startsWith('#') ? HEADING_MARKER : prefix === '> ' ? null : LIST_MARKER;
-	const has = (line: string) =>
-		numbered ? /^\s*\d+[.)] /.test(line) : line.startsWith(prefix);
+	// List prefixes are matched like LIST_MARKER (indent, any bullet, checked or
+	// not) so that "has" agrees with what gets stripped.
+	const marker = numbered
+		? /^(\s*)\d+[.)] /
+		: prefix === '- '
+			? /^(\s*)[-*+] (?!\[[ xX]\] )/
+			: prefix === '- [ ] '
+				? /^(\s*)[-*+] \[[ xX]\] /
+				: null;
+	const has = (line: string) => (marker ? marker.test(line) : line.startsWith(prefix));
 	const active = lines.filter((line) => line.trim());
 	const removing = active.length > 0 && active.every(has);
 
 	let n = 0;
 	const next = lines.map((line) => {
 		if (!line.trim() && lines.length > 1) return line;
-		if (removing) return numbered ? line.replace(/^(\s*)\d+[.)] /, '$1') : line.slice(prefix.length);
+		if (removing) return marker ? line.replace(marker, '$1') : line.slice(prefix.length);
 		let body = line;
 		let indent = '';
 		if (strip) {

@@ -151,13 +151,20 @@ export const tree = {
 		const original = await api.getPage(id);
 		const copy = await api.createPage({
 			parent_id: original.parent_id,
-			title: original.title ? `${original.title} (copy)` : ''
+			title: original.title ? `${original.title} (copy)` : '',
+			kind: original.content.type === 'markdown' ? 'markdown' : 'doc'
 		});
-		await api.patchPage(copy.id, {
-			version: copy.version,
-			content: original.content,
-			icon: original.icon
-		});
+		try {
+			await api.patchPage(copy.id, {
+				version: copy.version,
+				content: original.content,
+				icon: original.icon
+			});
+		} catch (err) {
+			// Don't leave an empty copy behind.
+			await api.deleteForever(copy.id).catch(() => {});
+			throw err;
+		}
 		await this.refresh();
 		return copy;
 	},

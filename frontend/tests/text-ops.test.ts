@@ -41,6 +41,11 @@ test('prefix toggles and numbers lines', () => {
 	assert.equal(swap.out, '- [ ] a');
 	const h = run('# t', prefixLines({ value: '# t', from: 3, to: 3 }, '## '));
 	assert.equal(h.out, '## t');
+	// toggling off matches what gets stripped: indented bullets and checked tasks
+	assert.equal(run('  - a', prefixLines({ value: '  - a', from: 5, to: 5 }, '- ')).out, '  a');
+	assert.equal(run('- [x] a', prefixLines({ value: '- [x] a', from: 7, to: 7 }, '- [ ] ')).out, 'a');
+	assert.equal(run('* a', prefixLines({ value: '* a', from: 3, to: 3 }, '- ')).out, 'a');
+	assert.equal(run('- [ ] a', prefixLines({ value: '- [ ] a', from: 7, to: 7 }, '- ')).out, '- a');
 });
 
 test('enter continues lists and ends them on an empty item', () => {
