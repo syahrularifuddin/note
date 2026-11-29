@@ -440,6 +440,133 @@ async fn tree_search_and_moves() {
 }
 
 #[tokio::test]
+async fn markdown_pages_store_raw_text_and_are_searchable() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/pages",
+        Some(&cookie),
+        Some(json!({ "title": "Bad", "kind": "html" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, created) = json_call(
+        &app,
+        Method::POST,
+        "/api/pages",
+        Some(&cookie),
+        Some(json!({ "title": "Notes", "kind": "markdown" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["content"], json!({"type": "markdown", "text": ""}));
+    let id = created["id"].as_str().unwrap().to_string();
+    let doc = create_page(&app, &cookie, None, "Plain").await;
+
+    let (_, tree) = json_call(&app, Method::GET, "/api/pages", Some(&cookie), None).await;
+    let kind_of = |id: &str| {
+        tree.as_array()
+            .unwrap()
+            .iter()
+            .find(|page| page["id"] == id)
+            .unwrap()["kind"]
+            .clone()
+    };
+    assert_eq!(kind_of(&id), "markdown");
+    assert_eq!(kind_of(doc["id"].as_str().unwrap()), "doc");
+
+    let (status, patched) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        Some(json!({
+            "version": 1,
+            "content": {"type": "markdown", "text": "# Plan\n\nwater the zucchini"}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert_eq!(patched["version"], 2);
+
+    let (_, page) = json_call(
+        &app,
+        Method::GET,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(page["version"], 2);
+    assert_eq!(page["content"]["type"], "markdown");
+    assert_eq!(page["content"]["text"], "# Plan\n\nwater the zucchini");
+
+    let (status, hits) = json_call(
+        &app,
+        Method::GET,
+        "/api/search?q=zucchini",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let hits = hits.as_array().unwrap();
+    assert!(hits
+        .iter()
+        .any(|hit| hit["id"] == id.as_str() && hit["kind"] == "markdown"));
+
+    // Duplicating a markdown page creates a doc and patches markdown into it:
+    // the stored kind must follow the body.
+    let copy = create_page(&app, &cookie, None, "Copy").await;
+    let copy_id = copy["id"].as_str().unwrap().to_string();
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{copy_id}"),
+        Some(&cookie),
+        Some(json!({"version": 1, "content": {"type": "markdown", "text": "copied"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = json_call(&app, Method::GET, "/api/pages", Some(&cookie), None).await;
+    let copied = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|page| page["id"] == copy_id.as_str())
+        .unwrap();
+    assert_eq!(copied["kind"], "markdown");
+
+    // A title-only rename must keep the body in the search index.
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &format!("/api/pages/{id}"),
+        Some(&cookie),
+        Some(json!({"force": true, "title": "Garden"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, hits) = json_call(
+        &app,
+        Method::GET,
+        "/api/search?q=zucchini",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert!(hits
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|hit| hit["id"] == id.as_str()));
+}
+
+#[tokio::test]
 async fn trash_moves_subtrees_and_restore_respects_deleted_parents() {
     let app = setup().await;
     let cookie = login_ok(&app).await;
