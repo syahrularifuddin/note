@@ -55,44 +55,18 @@ jobs:
 
   backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
-      # No cmake/libclang here: this backend uses bundled SQLite, not BoringSSL.
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+    uses: syahrularifuddin/workflows/.github/workflows/rust.yml@main
+    with:
+      enabled: ${{ needs.changes.outputs.backend == 'true' }}
+      working_directory: backend
 
   frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      # Bun is the package manager, script runner and production runtime.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - name: Cache bun's install cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('frontend/bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun run build
+    uses: syahrularifuddin/workflows/.github/workflows/js.yml@main
+    with:
+      enabled: ${{ needs.changes.outputs.frontend == 'true' }}
+      working_directory: frontend
+      package_manager: bun
+      run: |
+        bun run check
+        bun run build
