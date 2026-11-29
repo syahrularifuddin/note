@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { PageSummary } from './types';
+import type { PageKind, PageSummary } from './types';
 
 const EXPANDED_KEY = 'note-expanded';
 
@@ -102,11 +102,30 @@ export const tree = {
 			loading = false;
 		}
 	},
-	async create(parentId: string | null, title = '') {
-		const page = await api.createPage({ parent_id: parentId, title });
+	async create(parentId: string | null, title = '', kind: PageKind = 'doc') {
+		const page = await api.createPage({ parent_id: parentId, title, kind });
 		if (parentId) this.expand(parentId);
 		await this.refresh();
 		return page;
+	},
+	/** Creates a markdown page holding `text` (the "Import .md" path). */
+	async importMarkdown(parentId: string | null, title: string, text: string) {
+		const page = await api.createPage({ parent_id: parentId, title, kind: 'markdown' });
+		let saved: { version: number; updated_at: number };
+		try {
+			saved = await api.patchPage(page.id, {
+				version: page.version,
+				content: { type: 'markdown', text }
+			});
+		} catch (err) {
+			// Don't leave an empty page behind; the file is still on disk to retry.
+			await api.deleteForever(page.id).catch(() => {});
+			throw err;
+		}
+		if (parentId) this.expand(parentId);
+		await this.refresh();
+		// The patch bumped the version: return what the server now holds.
+		return { ...page, ...saved, content: { type: 'markdown' as const, text } };
 	},
 	async rename(id: string, title: string) {
 		// Title-only patches do not touch `version`: they cannot clobber a body.
@@ -132,13 +151,20 @@ export const tree = {
 		const original = await api.getPage(id);
 		const copy = await api.createPage({
 			parent_id: original.parent_id,
-			title: original.title ? `${original.title} (copy)` : ''
+			title: original.title ? `${original.title} (copy)` : '',
+			kind: original.content.type === 'markdown' ? 'markdown' : 'doc'
 		});
-		await api.patchPage(copy.id, {
-			version: copy.version,
-			content: original.content,
-			icon: original.icon
-		});
+		try {
+			await api.patchPage(copy.id, {
+				version: copy.version,
+				content: original.content,
+				icon: original.icon
+			});
+		} catch (err) {
+			// Don't leave an empty copy behind.
+			await api.deleteForever(copy.id).catch(() => {});
+			throw err;
+		}
 		await this.refresh();
 		return copy;
 	},

@@ -5,6 +5,14 @@ export type PageSummary = {
 	icon: string | null;
 	position: string;
 	updated_at: number;
+	kind: PageKind;
+};
+
+export type PageKind = 'doc' | 'markdown';
+
+export type MarkdownDoc = {
+	type: 'markdown';
+	text: string;
 };
 
 export type TiptapDoc = {
@@ -17,7 +25,7 @@ export type PageData = {
 	parent_id: string | null;
 	title: string;
 	icon: string | null;
-	content: TiptapDoc;
+	content: TiptapDoc | MarkdownDoc;
 	position: string;
 	version: number;
 	created_at: number;
@@ -30,6 +38,7 @@ export type TrashItem = {
 	title: string;
 	icon: string | null;
 	deleted_at: number;
+	kind: PageKind;
 };
 
 export type SearchHit = {
@@ -38,6 +47,7 @@ export type SearchHit = {
 	icon: string | null;
 	updated_at: number;
 	snippet: string | null;
+	kind: PageKind;
 };
 
 export type UploadResult = {
