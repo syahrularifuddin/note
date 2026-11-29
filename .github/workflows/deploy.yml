@@ -45,4 +45,9 @@ jobs:
         sudo chmod 640 .env
         mkdir -p data
         sudo chown -R 65534:65534 data
-    secrets: inherit
+    secrets:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      VPS_TARGET_PATH: ${{ secrets.VPS_TARGET_PATH }}
