@@ -118,6 +118,14 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn first(pool: &SqlitePool) -> ApiResult<String> {
+    let (id,): (String,) =
+        sqlx::query_as("SELECT id FROM workspaces ORDER BY created_at, id LIMIT 1")
+            .fetch_one(pool)
+            .await?;
+    Ok(id)
+}
+
 pub async fn ensure_exists(pool: &SqlitePool, id: &str) -> ApiResult<()> {
     let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM workspaces WHERE id = ?")
         .bind(id)

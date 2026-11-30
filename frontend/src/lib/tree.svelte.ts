@@ -140,13 +140,14 @@ export const tree = {
 	},
 	async refresh() {
 		loading = true;
+		let requested = workspaceId;
 		try {
 			if (!workspaces.length) workspaces = await api.listWorkspaces();
 			// A remembered workspace may have been deleted elsewhere.
 			if (!workspaces.some((entry) => entry.id === workspaceId) && workspaces[0]) {
 				workspaceId = workspaces[0].id;
 			}
-			const requested = workspaceId;
+			requested = workspaceId;
 			const result = await api.listPages(requested);
 			// A switch while this was in flight: the newer refresh owns `pages`.
 			if (requested !== workspaceId) return;
@@ -156,7 +157,8 @@ export const tree = {
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Could not load pages';
 		} finally {
-			loading = false;
+			// A stale refresh must not hide the spinner of the newer one.
+			if (requested === workspaceId) loading = false;
 		}
 	},
 	async create(parentId: string | null, title = '', kind: PageKind = 'doc') {

@@ -154,7 +154,11 @@ pub async fn create(
     let workspace_id = match parent {
         Some(parent) => live_page_workspace(&state.db, parent).await?,
         None => {
-            let id = body.workspace_id.unwrap_or_else(|| "default".into());
+            let id = match body.workspace_id {
+                Some(id) => id,
+                // "default" itself can be deleted, so fall back to the oldest.
+                None => workspaces::first(&state.db).await?,
+            };
             workspaces::ensure_exists(&state.db, &id).await?;
             id
         }
