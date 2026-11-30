@@ -6,6 +6,13 @@ export type PageSummary = {
 	position: string;
 	updated_at: number;
 	kind: PageKind;
+	workspace_id: string;
+};
+
+export type Workspace = {
+	id: string;
+	name: string;
+	created_at: number;
 };
 
 export type PageKind = 'doc' | 'markdown';
@@ -30,6 +37,7 @@ export type PageData = {
 	version: number;
 	created_at: number;
 	updated_at: number;
+	workspace_id: string;
 };
 
 export type TrashItem = {

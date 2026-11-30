@@ -102,6 +102,8 @@
 		error = null;
 		try {
 			const data = await api.getPage(id);
+			// A deep link into another workspace switches the sidebar to it.
+			if (data.workspace_id !== tree.workspaceId) void tree.selectWorkspace(data.workspace_id);
 			page = data;
 			title = data.title;
 			icon = data.icon;

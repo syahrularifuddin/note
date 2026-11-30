@@ -4,7 +4,8 @@ import type {
 	PageSummary,
 	SearchHit,
 	TrashItem,
-	UploadResult
+	UploadResult,
+	Workspace
 } from './types';
 
 export class ApiError extends Error {
@@ -77,14 +78,33 @@ export const api = {
 	me() {
 		return request<{ authenticated: boolean }>('/api/auth/me');
 	},
-	listPages() {
-		return request<PageSummary[]>('/api/pages');
+	listWorkspaces() {
+		return request<Workspace[]>('/api/workspaces');
+	},
+	createWorkspace(name: string) {
+		return request<Workspace>('/api/workspaces', {
+			method: 'POST',
+			body: JSON.stringify({ name })
+		});
+	},
+	renameWorkspace(id: string, name: string) {
+		return request<void>(`/api/workspaces/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ name })
+		});
+	},
+	deleteWorkspace(id: string) {
+		return request<void>(`/api/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
+	},
+	listPages(workspace: string) {
+		return request<PageSummary[]>(`/api/pages?workspace=${encodeURIComponent(workspace)}`);
 	},
 	getPage(id: string) {
 		return request<PageData>(`/api/pages/${encodeURIComponent(id)}`);
 	},
 	createPage(input: {
 		parent_id?: string | null;
+		workspace_id?: string;
 		after_id?: string | null;
 		title?: string;
 		kind?: PageKind;
@@ -118,8 +138,8 @@ export const api = {
 	trashPage(id: string) {
 		return request<void>(`/api/pages/${encodeURIComponent(id)}`, { method: 'DELETE' });
 	},
-	listTrash() {
-		return request<TrashItem[]>('/api/trash');
+	listTrash(workspace: string) {
+		return request<TrashItem[]>(`/api/trash?workspace=${encodeURIComponent(workspace)}`);
 	},
 	restorePage(id: string) {
 		return request<PageData>(`/api/pages/${encodeURIComponent(id)}/restore`, {
@@ -131,8 +151,10 @@ export const api = {
 			method: 'DELETE'
 		});
 	},
-	search(query: string) {
-		return request<SearchHit[]>(`/api/search?q=${encodeURIComponent(query)}`);
+	search(query: string, workspace: string) {
+		return request<SearchHit[]>(
+			`/api/search?q=${encodeURIComponent(query)}&workspace=${encodeURIComponent(workspace)}`
+		);
 	},
 	async upload(file: File) {
 		const form = new FormData();

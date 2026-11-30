@@ -8,6 +8,7 @@ pub mod position;
 mod routes;
 pub mod search;
 pub mod uploads;
+pub mod workspaces;
 
 use std::path::PathBuf;
 use std::sync::Arc;

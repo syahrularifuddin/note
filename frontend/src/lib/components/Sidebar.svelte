@@ -12,6 +12,7 @@
 	let renamingId = $state<string | null>(null);
 	let renameValue = $state('');
 	let menu = $state<{ id: string; x: number; y: number } | null>(null);
+	let workspaceMenu = $state(false);
 	let suppressClick = false;
 
 	type DragState = {
@@ -214,6 +215,39 @@
 		}
 	}
 
+	async function switchWorkspace(id: string) {
+		workspaceMenu = false;
+		chrome.setMobileSidebar(false);
+		await tree.selectWorkspace(id);
+		await goto('/');
+	}
+
+	// ponytail: native prompt/confirm for workspace names; swap for an inline
+	// form if this gets used often.
+	async function workspaceAction(action: 'new' | 'rename' | 'delete') {
+		workspaceMenu = false;
+		const current = tree.workspace;
+		try {
+			if (action === 'new') {
+				const name = prompt('Workspace name')?.trim();
+				if (!name) return;
+				await tree.createWorkspace(name);
+				await goto('/');
+			} else if (action === 'rename' && current) {
+				const name = prompt('Rename workspace', current.name)?.trim();
+				if (!name || name === current.name) return;
+				await tree.renameWorkspace(current.id, name);
+			} else if (action === 'delete' && current) {
+				if (!confirm(`Delete the workspace "${current.name}"? It must be empty.`)) return;
+				await tree.deleteWorkspace(current.id);
+				toast('Workspace deleted');
+				await goto('/');
+			}
+		} catch (err) {
+			toast(err instanceof Error ? err.message : 'That action failed', 'error');
+		}
+	}
+
 	async function logout() {
 		await api.logout().catch(() => {});
 		session.set(false);
@@ -223,6 +257,7 @@
 	function onKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			menu = null;
+			workspaceMenu = false;
 			drag = null;
 		}
 	}
@@ -248,13 +283,22 @@
 	<div class="flex items-center justify-between px-3 pt-3 pb-1">
 		<button
 			type="button"
-			class="focus-ring flex items-center gap-2 rounded-xl px-1.5 py-1"
-			onclick={() => goto('/')}
+			class="focus-ring flex min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-base-300"
+			aria-haspopup="menu"
+			aria-expanded={workspaceMenu}
+			title="Switch workspace"
+			onclick={() => (workspaceMenu = !workspaceMenu)}
+			data-testid="workspace-switcher"
 		>
-			<span class="grid h-7 w-7 place-items-center rounded-lg bg-brand text-primary-content">
-				<Icon name="page" size={14} />
+			<span
+				class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand font-display text-sm font-bold text-primary-content"
+			>
+				{(tree.workspace?.name ?? 'n').slice(0, 1).toUpperCase()}
 			</span>
-			<span class="font-display text-base font-bold tracking-tight">note</span>
+			<span class="truncate font-display text-base font-bold tracking-tight">
+				{tree.workspace?.name ?? 'note'}
+			</span>
+			<Icon name="chevronDown" size={12} class="shrink-0 text-muted" />
 		</button>
 		<div class="flex items-center gap-0.5">
 			<button
@@ -417,6 +461,50 @@
 		style:width="{drag.rect.width}px"
 		style:top="{drag.zone === 'before' ? drag.rect.top : drag.rect.bottom}px"
 	></div>
+{/if}
+
+{#if workspaceMenu}
+	<button
+		type="button"
+		class="fixed inset-0 z-40 cursor-default"
+		aria-label="Close menu"
+		tabindex="-1"
+		onclick={() => (workspaceMenu = false)}
+	></button>
+	<div class="hs-menu fixed top-12 left-3 z-50 w-[240px]" role="menu">
+		<p class="px-2.5 pt-1 pb-1.5 font-mono text-[11px] uppercase tracking-wide text-muted">
+			Workspaces
+		</p>
+		{#each tree.workspaces as workspace (workspace.id)}
+			<button
+				type="button"
+				role="menuitemradio"
+				aria-checked={workspace.id === tree.workspaceId}
+				class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-200"
+				onclick={() => switchWorkspace(workspace.id)}
+			>
+				<span class="min-w-0 flex-1 truncate">{workspace.name}</span>
+				{#if workspace.id === tree.workspaceId}
+					<Icon name="check" size={14} class="text-brand" />
+				{/if}
+			</button>
+		{/each}
+		<div class="my-1 border-t border-line"></div>
+		{#each [{ key: 'new', label: 'New workspace', icon: 'plus' }, { key: 'rename', label: 'Rename workspace', icon: 'type' }, { key: 'delete', label: 'Delete workspace', icon: 'trash' }] as option (option.key)}
+			<button
+				type="button"
+				role="menuitem"
+				class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-200 {option.key ===
+				'delete'
+					? 'text-rose'
+					: ''}"
+				onclick={() => workspaceAction(option.key as 'new' | 'rename' | 'delete')}
+			>
+				<Icon name={option.icon as 'type'} size={14} />
+				{option.label}
+			</button>
+		{/each}
+	</div>
 {/if}
 
 {#if menu}

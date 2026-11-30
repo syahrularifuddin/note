@@ -802,3 +802,103 @@ async fn cross_origin_writes_are_rejected() {
     let (status, _, _) = send(&app, request).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn workspaces_keep_their_page_trees_apart() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    let c = Some(cookie.as_str());
+
+    let (_, list) = json_call(&app, Method::GET, "/api/workspaces", c, None).await;
+    assert_eq!(list[0]["id"], "default");
+
+    let (status, work) = json_call(
+        &app,
+        Method::POST,
+        "/api/workspaces",
+        c,
+        Some(json!({ "name": "  Work  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(work["name"], "Work");
+    let work_id = work["id"].as_str().unwrap();
+
+    let home = create_page(&app, &cookie, None, "home page").await;
+    assert_eq!(home["workspace_id"], "default");
+    let (_, job) = json_call(
+        &app,
+        Method::POST,
+        "/api/pages",
+        c,
+        Some(json!({ "workspace_id": work_id, "title": "job page" })),
+    )
+    .await;
+    assert_eq!(job["workspace_id"], work_id);
+    let child = create_page(&app, &cookie, job["id"].as_str(), "job child").await;
+    assert_eq!(child["workspace_id"], work_id, "children inherit the workspace");
+
+    let (_, tree) = json_call(
+        &app,
+        Method::GET,
+        &format!("/api/pages?workspace={work_id}"),
+        c,
+        None,
+    )
+    .await;
+    let titles: Vec<&str> = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 2);
+    assert!(!titles.contains(&"home page"));
+
+    let (_, hits) = json_call(
+        &app,
+        Method::GET,
+        "/api/search?q=page&workspace=default",
+        c,
+        None,
+    )
+    .await;
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+
+    // No moving across workspaces.
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        &format!("/api/pages/{}/move", home["id"].as_str().unwrap()),
+        c,
+        Some(json!({ "parent_id": job["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A workspace with pages (even trashed ones) cannot be deleted.
+    let path = format!("/api/workspaces/{work_id}");
+    let (status, _) = json_call(&app, Method::DELETE, &path, c, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    json_call(
+        &app,
+        Method::DELETE,
+        &format!("/api/pages/{}/permanent", job["id"].as_str().unwrap()),
+        c,
+        None,
+    )
+    .await;
+    let (status, _) = json_call(&app, Method::DELETE, &path, c, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Rename works; the default workspace still has pages so it stays.
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        "/api/workspaces/default",
+        c,
+        Some(json!({ "name": "Home" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

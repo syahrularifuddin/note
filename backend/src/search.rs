@@ -9,6 +9,7 @@ use crate::AppState;
 #[derive(Debug, Deserialize)]
 pub struct SearchParams {
     pub q: Option<String>,
+    pub workspace: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -27,7 +28,7 @@ pub async fn search(
 ) -> ApiResult<Json<Vec<SearchHit>>> {
     let tokens = tokenize(params.q.unwrap_or_default().as_str());
     if tokens.is_empty() {
-        return Ok(Json(recent(&state.db).await?));
+        return Ok(Json(recent(&state.db, params.workspace.as_deref()).await?));
     }
 
     // Prefix-match every token, ANDed. Tokens are alphanumeric only, so the
@@ -45,10 +46,13 @@ pub async fn search(
          FROM pages_fts
          JOIN pages p ON p.rowid = pages_fts.rowid
          WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
+           AND (? IS NULL OR p.workspace_id = ?)
          ORDER BY bm25(pages_fts)
          LIMIT 20",
     )
     .bind(expression)
+    .bind(params.workspace.as_deref())
+    .bind(params.workspace.as_deref())
     .fetch_all(&state.db)
     .await?;
 
@@ -66,13 +70,15 @@ pub async fn search(
     ))
 }
 
-pub async fn recent(pool: &SqlitePool) -> ApiResult<Vec<SearchHit>> {
+pub async fn recent(pool: &SqlitePool, workspace: Option<&str>) -> ApiResult<Vec<SearchHit>> {
     let rows: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
         "SELECT id, title, icon, updated_at,
                 kind
          FROM pages
-         WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 8",
+         WHERE deleted_at IS NULL AND (?1 IS NULL OR workspace_id = ?1)
+         ORDER BY updated_at DESC LIMIT 8",
     )
+    .bind(workspace)
     .fetch_all(pool)
     .await?;
     Ok(rows
