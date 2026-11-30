@@ -163,7 +163,9 @@ export const tree = {
 			error = null;
 			loaded = true;
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not load pages';
+			if (requested === workspaceId) {
+				error = err instanceof Error ? err.message : 'Could not load pages';
+			}
 		} finally {
 			// A stale refresh must not hide the spinner of the newer one.
 			if (requested === workspaceId) loading = false;
