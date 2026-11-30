@@ -191,9 +191,12 @@ pub async fn create(
     let title = clip(body.title.unwrap_or_default(), MAX_TITLE_CHARS);
     let position = position_for(&state.db, parent, body.after_id.as_deref(), None).await?;
 
-    sqlx::query(
+    // Conditional insert: a workspace deleted since the check above makes this
+    // a 404 instead of an orphaned page.
+    let result = sqlx::query(
         "INSERT INTO pages (id, parent_id, workspace_id, title, icon, content, content_text, kind, position, version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, NULL, ?, '', ?, ?, 1, ?, ?)",
+         SELECT ?1, ?2, ?3, ?4, NULL, ?5, '', ?6, ?7, 1, ?8, ?9
+         WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ?3)",
     )
     .bind(&id)
     .bind(parent)
@@ -206,6 +209,9 @@ pub async fn create(
     .bind(now)
     .execute(&state.db)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
 
     Ok(Json(Page {
         id,

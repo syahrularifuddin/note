@@ -100,10 +100,21 @@ pub async fn delete(
             "the last workspace cannot be deleted".into(),
         ));
     }
-    sqlx::query("DELETE FROM workspaces WHERE id = ?")
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+    // The checks above give clear errors; this single statement is the real
+    // guard, so a page created in between can never be orphaned.
+    let result = sqlx::query(
+        "DELETE FROM workspaces WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM pages WHERE workspace_id = ?1)
+           AND (SELECT COUNT(*) FROM workspaces) > 1",
+    )
+    .bind(&id)
+    .execute(&state.db)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::BadRequest(
+            "the workspace changed while deleting it; try again".into(),
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
