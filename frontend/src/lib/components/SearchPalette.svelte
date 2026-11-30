@@ -31,7 +31,7 @@
 		const id = ++requestId;
 		loading = true;
 		try {
-			const results = await api.search(value);
+			const results = await api.search(value, tree.workspaceId);
 			if (id === requestId) {
 				hits = results;
 				active = 0;

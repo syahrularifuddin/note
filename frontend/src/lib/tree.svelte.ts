@@ -1,7 +1,8 @@
 import { api } from './api';
-import type { PageKind, PageSummary } from './types';
+import type { PageKind, PageSummary, Workspace } from './types';
 
 const EXPANDED_KEY = 'note-expanded';
+const WORKSPACE_KEY = 'note-workspace';
 
 function loadExpanded(): Set<string> {
 	try {
@@ -13,11 +14,21 @@ function loadExpanded(): Set<string> {
 	}
 }
 
+let workspaces = $state<Workspace[]>([]);
+let workspaceId = $state(readWorkspace());
 let pages = $state<PageSummary[]>([]);
 let expanded = $state<Set<string>>(new Set());
 let loaded = $state(false);
 let loading = $state(false);
 let error = $state<string | null>(null);
+
+function readWorkspace(): string {
+	try {
+		return localStorage.getItem(WORKSPACE_KEY) || 'default';
+	} catch {
+		return 'default';
+	}
+}
 
 function persistExpanded() {
 	try {
@@ -28,6 +39,43 @@ function persistExpanded() {
 }
 
 export const tree = {
+	get workspaces() {
+		return workspaces;
+	},
+	get workspaceId() {
+		return workspaceId;
+	},
+	get workspace(): Workspace | undefined {
+		return workspaces.find((entry) => entry.id === workspaceId);
+	},
+	/** Switches the sidebar to another workspace and reloads its pages. */
+	async selectWorkspace(id: string) {
+		if (id === workspaceId && loaded) return;
+		workspaceId = id;
+		try {
+			localStorage.setItem(WORKSPACE_KEY, id);
+		} catch {
+			/* private mode */
+		}
+		pages = [];
+		loaded = false;
+		await this.refresh();
+	},
+	async createWorkspace(name: string) {
+		const created = await api.createWorkspace(name);
+		workspaces = [...workspaces, created];
+		await this.selectWorkspace(created.id);
+		return created;
+	},
+	async renameWorkspace(id: string, name: string) {
+		await api.renameWorkspace(id, name);
+		workspaces = workspaces.map((entry) => (entry.id === id ? { ...entry, name } : entry));
+	},
+	async deleteWorkspace(id: string) {
+		await api.deleteWorkspace(id);
+		workspaces = workspaces.filter((entry) => entry.id !== id);
+		if (id === workspaceId && workspaces[0]) await this.selectWorkspace(workspaces[0].id);
+	},
 	get pages() {
 		return pages;
 	},
@@ -92,25 +140,56 @@ export const tree = {
 	},
 	async refresh() {
 		loading = true;
+		let requested = workspaceId;
 		try {
-			pages = await api.listPages();
+			const known = () => workspaces.some((entry) => entry.id === workspaceId);
+			// Refetch when the cached list lacks the selection: it may have been
+			// created in another tab.
+			if (!known()) workspaces = await api.listWorkspaces();
+			// Still missing: it was deleted, so fall back to the first one.
+			if (!known() && workspaces[0]) {
+				workspaceId = workspaces[0].id;
+				try {
+					localStorage.setItem(WORKSPACE_KEY, workspaceId);
+				} catch {
+					/* private mode */
+				}
+			}
+			requested = workspaceId;
+			const result = await api.listPages(requested);
+			// A switch while this was in flight: the newer refresh owns `pages`.
+			if (requested !== workspaceId) return;
+			pages = result;
 			error = null;
 			loaded = true;
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not load pages';
+			if (requested === workspaceId) {
+				error = err instanceof Error ? err.message : 'Could not load pages';
+			}
 		} finally {
-			loading = false;
+			// A stale refresh must not hide the spinner of the newer one.
+			if (requested === workspaceId) loading = false;
 		}
 	},
 	async create(parentId: string | null, title = '', kind: PageKind = 'doc') {
-		const page = await api.createPage({ parent_id: parentId, title, kind });
+		const page = await api.createPage({
+			parent_id: parentId,
+			workspace_id: workspaceId,
+			title,
+			kind
+		});
 		if (parentId) this.expand(parentId);
 		await this.refresh();
 		return page;
 	},
 	/** Creates a markdown page holding `text` (the "Import .md" path). */
 	async importMarkdown(parentId: string | null, title: string, text: string) {
-		const page = await api.createPage({ parent_id: parentId, title, kind: 'markdown' });
+		const page = await api.createPage({
+			parent_id: parentId,
+			workspace_id: workspaceId,
+			title,
+			kind: 'markdown'
+		});
 		let saved: { version: number; updated_at: number };
 		try {
 			saved = await api.patchPage(page.id, {
@@ -151,6 +230,7 @@ export const tree = {
 		const original = await api.getPage(id);
 		const copy = await api.createPage({
 			parent_id: original.parent_id,
+			workspace_id: original.workspace_id,
 			title: original.title ? `${original.title} (copy)` : '',
 			kind: original.content.type === 'markdown' ? 'markdown' : 'doc'
 		});

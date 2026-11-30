@@ -1,5 +1,5 @@
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{middleware, Router};
 
 use crate::auth;
@@ -7,6 +7,7 @@ use crate::error::ApiError;
 use crate::pages;
 use crate::search;
 use crate::uploads;
+use crate::workspaces;
 use crate::AppState;
 
 pub fn router(state: AppState) -> Router {
@@ -14,6 +15,14 @@ pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
+        .route(
+            "/api/workspaces",
+            get(workspaces::list).post(workspaces::create),
+        )
+        .route(
+            "/api/workspaces/{id}",
+            patch(workspaces::rename).delete(workspaces::delete),
+        )
         .route("/api/pages", get(pages::list).post(pages::create))
         .route(
             "/api/pages/{id}",

@@ -21,7 +21,7 @@
 	async function load() {
 		loading = true;
 		try {
-			items = await api.listTrash();
+			items = await api.listTrash(tree.workspaceId);
 		} catch {
 			toast('Could not load the trash', 'error');
 		} finally {

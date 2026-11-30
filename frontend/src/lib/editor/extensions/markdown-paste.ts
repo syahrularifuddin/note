@@ -71,6 +71,10 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
 					},
 
 					handleDrop(view, event) {
+						// A drag that started inside the editor (e.g. an image block) is a
+						// move: ProseMirror handles it. Chrome also attaches a dragged
+						// <img> as a File, which would otherwise upload a copy.
+						if (view.dragging) return false;
 						const dragged = event.dataTransfer;
 						if (!dragged) return false;
 						const files = Array.from(dragged.files ?? []).filter((file) =>

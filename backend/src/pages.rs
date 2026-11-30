@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,7 @@ use crate::content;
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::position;
+use crate::workspaces;
 use crate::AppState;
 
 type SummaryRow = (
@@ -19,6 +20,7 @@ type SummaryRow = (
     Option<String>,
     String,
     i64,
+    String,
     String,
 );
 type PageRow = (
@@ -31,6 +33,7 @@ type PageRow = (
     i64,
     i64,
     i64,
+    String,
 );
 type TrashRow = (String, Option<String>, String, Option<String>, i64, String);
 const MAX_TITLE_CHARS: usize = 1000;
@@ -47,6 +50,7 @@ pub struct PageSummary {
     pub updated_at: i64,
     /// "doc" (Tiptap) or "markdown", derived from `content.type`.
     pub kind: String,
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -60,6 +64,7 @@ pub struct Page {
     pub version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,6 +80,8 @@ pub struct TrashItem {
 #[derive(Debug, Deserialize)]
 pub struct CreatePage {
     pub parent_id: Option<String>,
+    /// Root pages only; a child always lives in its parent's workspace.
+    pub workspace_id: Option<String>,
     pub after_id: Option<String>,
     pub title: Option<String>,
     /// "doc" (default) or "markdown".
@@ -96,25 +103,38 @@ pub struct MovePage {
     pub after_id: Option<String>,
 }
 
-pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<PageSummary>>> {
+#[derive(Debug, Deserialize)]
+pub struct WorkspaceFilter {
+    pub workspace: Option<String>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    Query(filter): Query<WorkspaceFilter>,
+) -> ApiResult<Json<Vec<PageSummary>>> {
     let rows: Vec<SummaryRow> = sqlx::query_as(
         "SELECT id, parent_id, title, icon, position, updated_at,
-                kind
-         FROM pages WHERE deleted_at IS NULL ORDER BY position",
+                kind, workspace_id
+         FROM pages WHERE deleted_at IS NULL AND (?1 IS NULL OR workspace_id = ?1)
+         ORDER BY position",
     )
+    .bind(filter.workspace)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, parent_id, title, icon, position, updated_at, kind)| PageSummary {
-                    id,
-                    parent_id,
-                    title,
-                    icon,
-                    position,
-                    updated_at,
-                    kind,
+                |(id, parent_id, title, icon, position, updated_at, kind, workspace_id)| {
+                    PageSummary {
+                        id,
+                        parent_id,
+                        title,
+                        icon,
+                        position,
+                        updated_at,
+                        kind,
+                        workspace_id,
+                    }
                 },
             )
             .collect(),
@@ -131,15 +151,26 @@ pub async fn create(
     Json(body): Json<CreatePage>,
 ) -> ApiResult<Json<Page>> {
     let parent = body.parent_id.as_deref();
-    if let Some(parent) = parent {
-        ensure_live_page(&state.db, parent).await?;
-    }
+    let workspace_id = match parent {
+        Some(parent) => live_page_workspace(&state.db, parent).await?,
+        None => {
+            let id = match body.workspace_id {
+                Some(id) => id,
+                // "default" itself can be deleted, so fall back to the oldest.
+                None => workspaces::first(&state.db).await?,
+            };
+            workspaces::ensure_exists(&state.db, &id).await?;
+            id
+        }
+    };
     if let Some(after) = body.after_id.as_deref() {
         let sibling: Option<(String,)> = sqlx::query_as(
-            "SELECT id FROM pages WHERE id = ? AND parent_id IS ? AND deleted_at IS NULL",
+            "SELECT id FROM pages
+             WHERE id = ? AND parent_id IS ? AND workspace_id = ? AND deleted_at IS NULL",
         )
         .bind(after)
         .bind(parent)
+        .bind(&workspace_id)
         .fetch_optional(&state.db)
         .await?;
         if sibling.is_none() {
@@ -164,12 +195,16 @@ pub async fn create(
     let title = clip(body.title.unwrap_or_default(), MAX_TITLE_CHARS);
     let position = position_for(&state.db, parent, body.after_id.as_deref(), None).await?;
 
-    sqlx::query(
-        "INSERT INTO pages (id, parent_id, title, icon, content, content_text, kind, position, version, created_at, updated_at)
-         VALUES (?, ?, ?, NULL, ?, '', ?, ?, 1, ?, ?)",
+    // Conditional insert: a workspace deleted since the check above makes this
+    // a 404 instead of an orphaned page.
+    let result = sqlx::query(
+        "INSERT INTO pages (id, parent_id, workspace_id, title, icon, content, content_text, kind, position, version, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, NULL, ?5, '', ?6, ?7, 1, ?8, ?9
+         WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ?3)",
     )
     .bind(&id)
     .bind(parent)
+    .bind(&workspace_id)
     .bind(&title)
     .bind(content.to_string())
     .bind(kind)
@@ -178,6 +213,9 @@ pub async fn create(
     .bind(now)
     .execute(&state.db)
     .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
 
     Ok(Json(Page {
         id,
@@ -189,6 +227,7 @@ pub async fn create(
         version: 1,
         created_at: now,
         updated_at: now,
+        workspace_id,
     }))
 }
 
@@ -321,14 +360,18 @@ pub async fn move_page(
     Path(id): Path<String>,
     Json(body): Json<MovePage>,
 ) -> ApiResult<Json<PageSummary>> {
-    ensure_live_page(&state.db, &id).await?;
+    let workspace_id = live_page_workspace(&state.db, &id).await?;
     let parent = body.parent_id.as_deref();
 
     if parent == Some(id.as_str()) {
         return Err(ApiError::BadRequest("a page cannot contain itself".into()));
     }
     if let Some(parent) = parent {
-        ensure_live_page(&state.db, parent).await?;
+        if live_page_workspace(&state.db, parent).await? != workspace_id {
+            return Err(ApiError::BadRequest(
+                "a page cannot be moved into another workspace".into(),
+            ));
+        }
         if is_descendant(&state.db, parent, &id).await? {
             return Err(ApiError::BadRequest(
                 "a page cannot be moved inside its own subtree".into(),
@@ -337,10 +380,12 @@ pub async fn move_page(
     }
     if let Some(after) = body.after_id.as_deref() {
         let sibling: Option<(String,)> = sqlx::query_as(
-            "SELECT id FROM pages WHERE id = ? AND parent_id IS ? AND deleted_at IS NULL AND id != ?",
+            "SELECT id FROM pages
+             WHERE id = ? AND parent_id IS ? AND workspace_id = ? AND deleted_at IS NULL AND id != ?",
         )
         .bind(after)
         .bind(parent)
+        .bind(&workspace_id)
         .bind(&id)
         .fetch_optional(&state.db)
         .await?;
@@ -392,16 +437,21 @@ pub async fn trash(State(state): State<AppState>, Path(id): Path<String>) -> Api
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn trash_list(State(state): State<AppState>) -> ApiResult<Json<Vec<TrashItem>>> {
+pub async fn trash_list(
+    State(state): State<AppState>,
+    Query(filter): Query<WorkspaceFilter>,
+) -> ApiResult<Json<Vec<TrashItem>>> {
     let rows: Vec<TrashRow> = sqlx::query_as(
         "SELECT p.id, p.parent_id, p.title, p.icon, p.deleted_at,
                 p.kind
          FROM pages p
          LEFT JOIN pages parent ON parent.id = p.parent_id
          WHERE p.deleted_at IS NOT NULL
+           AND (?1 IS NULL OR p.workspace_id = ?1)
            AND (parent.id IS NULL OR parent.deleted_at IS NULL OR parent.trash_group IS NOT p.trash_group)
          ORDER BY p.deleted_at DESC",
     )
+    .bind(filter.workspace)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(
@@ -501,14 +551,25 @@ pub async fn permanent(
 
 pub async fn load_page(pool: &SqlitePool, id: &str) -> ApiResult<Page> {
     let row: Option<PageRow> = sqlx::query_as(
-        "SELECT id, parent_id, title, icon, content, position, version, created_at, updated_at
+        "SELECT id, parent_id, title, icon, content, position, version, created_at, updated_at,
+                workspace_id
              FROM pages WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some((id, parent_id, title, icon, content, position, version, created_at, updated_at)) =
-        row
+    let Some((
+        id,
+        parent_id,
+        title,
+        icon,
+        content,
+        position,
+        version,
+        created_at,
+        updated_at,
+        workspace_id,
+    )) = row
     else {
         return Err(ApiError::NotFound);
     };
@@ -524,19 +585,20 @@ pub async fn load_page(pool: &SqlitePool, id: &str) -> ApiResult<Page> {
         version,
         created_at,
         updated_at,
+        workspace_id,
     })
 }
 
 async fn load_summary(pool: &SqlitePool, id: &str) -> ApiResult<PageSummary> {
     let row: Option<SummaryRow> = sqlx::query_as(
         "SELECT id, parent_id, title, icon, position, updated_at,
-                kind
+                kind, workspace_id
          FROM pages WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some((id, parent_id, title, icon, position, updated_at, kind)) = row else {
+    let Some((id, parent_id, title, icon, position, updated_at, kind, workspace_id)) = row else {
         return Err(ApiError::NotFound);
     };
     Ok(PageSummary {
@@ -547,6 +609,7 @@ async fn load_summary(pool: &SqlitePool, id: &str) -> ApiResult<PageSummary> {
         position,
         updated_at,
         kind,
+        workspace_id,
     })
 }
 
@@ -560,12 +623,17 @@ async fn load_page_version(pool: &SqlitePool, id: &str) -> ApiResult<Option<i64>
 }
 
 async fn ensure_live_page(pool: &SqlitePool, id: &str) -> ApiResult<()> {
-    let row: Option<(i64,)> =
-        sqlx::query_as("SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL")
+    live_page_workspace(pool, id).await.map(|_| ())
+}
+
+async fn live_page_workspace(pool: &SqlitePool, id: &str) -> ApiResult<String> {
+    let row: Option<(String,)> =
+        sqlx::query_as("SELECT workspace_id FROM pages WHERE id = ? AND deleted_at IS NULL")
             .bind(id)
             .fetch_optional(pool)
             .await?;
-    row.map(|_| ()).ok_or(ApiError::NotFound)
+    row.map(|(workspace_id,)| workspace_id)
+        .ok_or(ApiError::NotFound)
 }
 
 async fn is_descendant(pool: &SqlitePool, node: &str, ancestor: &str) -> ApiResult<bool> {
