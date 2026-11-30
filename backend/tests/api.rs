@@ -836,7 +836,10 @@ async fn workspaces_keep_their_page_trees_apart() {
     .await;
     assert_eq!(job["workspace_id"], work_id);
     let child = create_page(&app, &cookie, job["id"].as_str(), "job child").await;
-    assert_eq!(child["workspace_id"], work_id, "children inherit the workspace");
+    assert_eq!(
+        child["workspace_id"], work_id,
+        "children inherit the workspace"
+    );
 
     let (_, tree) = json_call(
         &app,
