@@ -142,10 +142,18 @@ export const tree = {
 		loading = true;
 		let requested = workspaceId;
 		try {
-			if (!workspaces.length) workspaces = await api.listWorkspaces();
-			// A remembered workspace may have been deleted elsewhere.
-			if (!workspaces.some((entry) => entry.id === workspaceId) && workspaces[0]) {
+			const known = () => workspaces.some((entry) => entry.id === workspaceId);
+			// Refetch when the cached list lacks the selection: it may have been
+			// created in another tab.
+			if (!known()) workspaces = await api.listWorkspaces();
+			// Still missing: it was deleted, so fall back to the first one.
+			if (!known() && workspaces[0]) {
 				workspaceId = workspaces[0].id;
+				try {
+					localStorage.setItem(WORKSPACE_KEY, workspaceId);
+				} catch {
+					/* private mode */
+				}
 			}
 			requested = workspaceId;
 			const result = await api.listPages(requested);
