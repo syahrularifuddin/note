@@ -501,7 +501,11 @@
 		if (!editor || drag) return;
 		// Moving onto the gutter buttons must not clear the block they belong to.
 		if ((event.target as HTMLElement | null)?.closest('[data-editor-chrome]')) return;
-		const found = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+		// Clamp x into the editor: posAtCoords returns null in the left gutter, which would
+		// hide the handle while the mouse travels toward it.
+		const bounds = editor.view.dom.getBoundingClientRect();
+		const left = Math.min(Math.max(event.clientX, bounds.left + 1), bounds.right - 1);
+		const found = editor.view.posAtCoords({ left, top: event.clientY });
 		if (!found) {
 			hover = null;
 			return;
