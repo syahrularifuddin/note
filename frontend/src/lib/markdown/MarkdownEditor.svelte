@@ -114,6 +114,8 @@
 	});
 
 	function commit(next: string) {
+		// execCommand already fired `input`, so apply()'s own commit is a no-op.
+		if (next === text) return;
 		text = next;
 		onChange(next);
 	}
