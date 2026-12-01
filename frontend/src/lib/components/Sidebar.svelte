@@ -7,7 +7,7 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { session } from '$lib/session.svelte';
 	import { tree } from '$lib/tree.svelte';
-	import type { PageSummary } from '$lib/types';
+	import type { PageKind, PageSummary } from '$lib/types';
 
 	let renamingId = $state<string | null>(null);
 	let renameValue = $state('');
@@ -50,14 +50,49 @@
 		void goto(`/p/${id}`);
 	}
 
-	async function newPage(parentId: string | null) {
+	async function newPage(parentId: string | null, kind: PageKind = 'doc') {
 		try {
-			const created = await tree.create(parentId);
+			const created = await tree.create(parentId, '', kind);
 			chrome.setMobileSidebar(false);
 			await goto(`/p/${created.id}`);
 			startRename(created);
 		} catch (err) {
 			toast(err instanceof Error ? err.message : 'Could not create the page', 'error');
+		}
+	}
+
+	let importInput = $state<HTMLInputElement | undefined>();
+
+	/** "Import .md": each picked file becomes a new top-level markdown page. */
+	async function importFiles(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		let last: string | null = null;
+		for (const file of files) {
+			if (file.size > 2 * 1024 * 1024) {
+				toast(`${file.name} is over 2 MB`, 'error');
+				continue;
+			}
+			try {
+				let text = (await file.text()).replace(/\r\n?/g, '\n');
+				let title = file.name.replace(/\.[^.]+$/, '');
+				// A leading "# Title" becomes the page title instead of a duplicate heading.
+				const heading = text.match(/^#\s+(.+)\n+/);
+				if (heading) {
+					title = heading[1].trim();
+					text = text.slice(heading[0].length);
+				}
+				const created = await tree.importMarkdown(null, title, text);
+				last = created.id;
+			} catch (err) {
+				toast(err instanceof Error ? err.message : `Could not import ${file.name}`, 'error');
+			}
+		}
+		if (last) {
+			toast(files.length > 1 ? `Imported ${files.length} files` : 'Imported');
+			chrome.setMobileSidebar(false);
+			await goto(`/p/${last}`);
 		}
 	}
 
@@ -92,7 +127,9 @@
 		menu = { id, x: Math.min(rect.left, window.innerWidth - 210), y: rect.bottom + 4 };
 	}
 
-	async function menuAction(action: 'rename' | 'child' | 'duplicate' | 'trash') {
+	type MenuAction = 'rename' | 'child' | 'child-md' | 'duplicate' | 'trash';
+
+	async function menuAction(action: MenuAction) {
 		const target = menu ? tree.byId(menu.id) : undefined;
 		menu = null;
 		if (!target) return;
@@ -101,6 +138,8 @@
 				startRename(target);
 			} else if (action === 'child') {
 				await newPage(target.id);
+			} else if (action === 'child-md') {
+				await newPage(target.id, 'markdown');
 			} else if (action === 'duplicate') {
 				const copy = await tree.duplicate(target.id);
 				toast('Page duplicated');
@@ -322,6 +361,16 @@
 			</button>
 			<button
 				type="button"
+				class="focus-ring grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-base-300"
+				aria-label="New markdown page"
+				title="New markdown page"
+				onclick={() => newPage(null, 'markdown')}
+				data-testid="new-markdown-page"
+			>
+				<Icon name="markdown" size={16} />
+			</button>
+			<button
+				type="button"
 				class="focus-ring grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-base-300 lg:hidden"
 				aria-label="Close sidebar"
 				onclick={() => chrome.setMobileSidebar(false)}
@@ -392,7 +441,11 @@
 					/>
 				{:else}
 					<span class="mr-1.5 shrink-0 text-[13px] leading-none" aria-hidden="true">
-						{row.page.icon ?? ''}
+						{#if row.page.icon}
+							{row.page.icon}
+						{:else if row.page.kind === 'markdown'}
+							<Icon name="markdown" size={14} class="text-muted" />
+						{/if}
 					</span>
 					<span class="min-w-0 flex-1 truncate text-[13.5px] {row.page.title ? '' : 'text-muted'}">
 						{row.page.title || 'Untitled'}
@@ -442,6 +495,23 @@
 			<Icon name="trash" size={14} />
 			Trash
 		</button>
+		<button
+			type="button"
+			class="focus-ring grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-base-300"
+			aria-label="Import markdown files"
+			title="Import .md files"
+			onclick={() => importInput?.click()}
+		>
+			<Icon name="upload" size={15} />
+		</button>
+		<input
+			bind:this={importInput}
+			type="file"
+			accept=".md,.markdown,.mdown,.mkd,.txt,text/markdown,text/plain"
+			multiple
+			class="hidden"
+			onchange={importFiles}
+		/>
 		<button
 			type="button"
 			class="focus-ring grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-base-300"
@@ -521,7 +591,7 @@
 		style:top="{menu.y}px"
 		role="menu"
 	>
-		{#each [{ key: 'rename', label: 'Rename', icon: 'type' }, { key: 'child', label: 'Add page inside', icon: 'plus' }, { key: 'duplicate', label: 'Duplicate', icon: 'copy' }, { key: 'trash', label: 'Move to trash', icon: 'trash' }] as option (option.key)}
+		{#each [{ key: 'rename', label: 'Rename', icon: 'type' }, { key: 'child', label: 'Add page inside', icon: 'plus' }, { key: 'child-md', label: 'Add markdown inside', icon: 'markdown' }, { key: 'duplicate', label: 'Duplicate', icon: 'copy' }, { key: 'trash', label: 'Move to trash', icon: 'trash' }] as option (option.key)}
 			<button
 				type="button"
 				role="menuitem"
@@ -529,7 +599,7 @@
 				'trash'
 					? 'text-rose'
 					: ''}"
-				onclick={() => menuAction(option.key as 'rename' | 'child' | 'duplicate' | 'trash')}
+				onclick={() => menuAction(option.key as MenuAction)}
 			>
 				<Icon name={option.icon as 'type'} size={14} />
 				{option.label}
