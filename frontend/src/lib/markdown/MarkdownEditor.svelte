@@ -524,6 +524,7 @@
 		{#if outline}
 			<nav class="md-outline" aria-label="Outline">
 				<p class="mb-2 font-mono text-[10px] uppercase tracking-wide text-muted">Outline</p>
+				<!-- extractHeadings dedupes ids (uniqueSlug adds -1, -2, ...), so the key is unique. -->
 				{#each headings as heading (heading.id)}
 					<button
 						type="button"
@@ -563,7 +564,10 @@
 					aria-label="Markdown source. Tab indents; press Escape then Tab to leave the editor."
 					oninput={onInput}
 					onkeydown={onKeydown}
-					onblur={onBlur}
+					onblur={() => {
+						tabLeaves = false;
+						onBlur();
+					}}
 					onpaste={onPaste}
 					onscroll={() => syncFrom('editor')}
 					data-testid="md-source"
