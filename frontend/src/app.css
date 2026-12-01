@@ -239,8 +239,6 @@
 		font-family: var(--font-sans);
 		background: var(--color-base-100);
 		color: var(--color-base-content);
-		-webkit-font-smoothing: antialiased;
-		-moz-osx-font-smoothing: grayscale;
 	}
 
 	::selection {
