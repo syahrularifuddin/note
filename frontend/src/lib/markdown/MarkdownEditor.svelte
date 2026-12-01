@@ -501,12 +501,12 @@
 						onclick={() => (exportOpen = false)}
 					></button>
 					<div class="hs-menu absolute right-0 top-full z-50 mt-1 w-[200px]" role="menu">
-						{#each [
+						{#each ([
 							{ key: 'md', label: 'Download .md', icon: 'download' },
 							{ key: 'html', label: 'Download .html', icon: 'file' },
 							{ key: 'copy-md', label: 'Copy markdown', icon: 'copy' },
 							{ key: 'copy-html', label: 'Copy HTML', icon: 'code' }
-						] as const as option (option.key)}
+						] as const) as option (option.key)}
 							<button
 								type="button"
 								role="menuitem"
