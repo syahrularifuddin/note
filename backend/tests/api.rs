@@ -309,6 +309,48 @@ async fn title_only_patches_do_not_bump_the_version() {
 }
 
 #[tokio::test]
+async fn null_icon_clears_it() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    let page = create_page(&app, &cookie, None, "Iconic").await;
+    let id = page["id"].as_str().unwrap();
+    let path = format!("/api/pages/{id}");
+
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "icon": "🐢" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "title": "Still iconic" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = json_call(&app, Method::GET, &path, Some(&cookie), None).await;
+    assert_eq!(page["icon"], "🐢", "a missing icon keeps it");
+
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "icon": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = json_call(&app, Method::GET, &path, Some(&cookie), None).await;
+    assert_eq!(page["icon"], Value::Null);
+}
+
+#[tokio::test]
 async fn dangerous_links_never_reach_the_database() {
     let app = setup().await;
     let cookie = login_ok(&app).await;

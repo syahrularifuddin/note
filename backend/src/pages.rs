@@ -93,8 +93,16 @@ pub struct PatchPage {
     pub version: Option<i64>,
     pub force: Option<bool>,
     pub title: Option<String>,
+    /// Missing keeps the icon; `null` clears it.
+    #[serde(default, deserialize_with = "present")]
     pub icon: Option<Value>,
     pub content: Option<Value>,
+}
+
+/// Serde maps `null` to `None` for `Option<T>`; this keeps it as `Some(Null)`
+/// so a present-but-null field differs from a missing one.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
