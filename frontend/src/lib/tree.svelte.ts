@@ -252,6 +252,11 @@ export const tree = {
 		await api.movePage(id, { parent_id: parentId, after_id: afterId });
 		await this.refresh();
 	},
+	/** Moves a page and its subtree to the top level of another workspace. */
+	async moveToWorkspace(id: string, targetId: string) {
+		await api.movePage(id, { parent_id: null, workspace_id: targetId });
+		await this.refresh();
+	},
 	async restore(id: string) {
 		const page = await api.restorePage(id);
 		await this.refresh();
