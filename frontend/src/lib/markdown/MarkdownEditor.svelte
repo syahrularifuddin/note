@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api } from '$lib/api';
 	import Icon from '$lib/components/Icon.svelte';
 	import { toast } from '$lib/events';
@@ -106,8 +106,11 @@
 			setText(next) {
 				text = next;
 			},
-			focus() {
-				if (view === 'preview') setView('split');
+			async focus() {
+				if (view === 'preview') {
+					setView('split');
+					await tick(); // the write pane is display:none until the DOM updates
+				}
 				textarea?.focus();
 				textarea?.setSelectionRange(0, 0);
 			}
@@ -387,13 +390,16 @@
 		}
 	}
 
-	function jumpTo(id: string) {
+	async function jumpTo(id: string) {
 		if (!id) return;
-		if (view === 'write') setView('split');
-		requestAnimationFrame(() => {
-			const target = preview?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-			if (target && preview) preview.scrollTo({ top: target.offsetTop - 12, behavior: 'smooth' });
-		});
+		if (view === 'write') {
+			setView('split');
+			// The preview stops rendering in write view; bring it up to date first.
+			rendered = renderMarkdown(text);
+			await tick();
+		}
+		const target = preview?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+		if (target && preview) preview.scrollTo({ top: target.offsetTop - 12, behavior: 'smooth' });
 	}
 
 	function onPreviewClick(event: MouseEvent) {
