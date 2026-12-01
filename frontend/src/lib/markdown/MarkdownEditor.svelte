@@ -41,6 +41,8 @@
 		onReady: (api: MarkdownEditorApi) => void;
 	} = $props();
 
+	// The app is a client-only SPA (ssr = false in routes/+layout.ts), so
+	// reading localStorage and navigator during init cannot cause a hydration mismatch.
 	const VIEW_KEY = 'note-md-view';
 	const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgent);
 	const mod = isMac ? '⌘' : 'Ctrl+';
@@ -281,7 +283,8 @@
 	const MAX_IMPORT = 2 * 1024 * 1024;
 
 	async function importFile(file: File, mode: 'replace' | 'append') {
-		if (!MD_TYPES.test(file.name) && !file.type.startsWith('text/')) {
+		// By extension only: a text/* type would let .html and friends through.
+		if (!MD_TYPES.test(file.name)) {
 			toast('Pick a .md or .txt file', 'error');
 			return;
 		}
@@ -579,6 +582,8 @@
 					data-testid="md-preview"
 				>
 					{#if text.trim()}
+						<!-- Safe: renderMarkdown (render.ts) escapes all raw HTML, allowlists
+						     link and image URL schemes and escapes every attribute. -->
 						{@html rendered}
 					{:else}
 						<p class="text-muted">Nothing to preview yet.</p>
