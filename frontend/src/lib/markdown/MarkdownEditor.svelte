@@ -59,18 +59,17 @@
 
 	// Rendering is cheap for notes, but a long document re-parsed on every key
 	// still janks typing: render at most once per frame.
-	let rendered = $state('');
-	let renderQueued = false;
+	// The first paint renders synchronously so the preview is never blank.
+	// svelte-ignore state_referenced_locally
+	let rendered = $state(renderMarkdown(initialText));
 	$effect(() => {
 		const source = text;
 		if (view === 'write') return;
-		if (renderQueued) return;
-		renderQueued = true;
-		requestAnimationFrame(() => {
-			renderQueued = false;
-			rendered = renderMarkdown(text);
+		const frame = requestAnimationFrame(() => {
+			rendered = renderMarkdown(source);
 		});
-		void source;
+		// A newer edit or unmount cancels the pending render.
+		return () => cancelAnimationFrame(frame);
 	});
 
 	const headings = $derived(outline ? extractHeadings(text) : []);
