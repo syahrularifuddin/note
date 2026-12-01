@@ -271,7 +271,7 @@
 			try {
 				const result = await api.upload(file);
 				const alt = file.name.replace(/\.[^.]+$/, '').replace(/[[\]]/g, '');
-				apply(insertBlock(`![${alt}](${result.url})`));
+				apply(insertBlock(`![${alt}](<${result.url}>)`));
 			} catch (err) {
 				toast(err instanceof Error ? err.message : 'Upload failed', 'error');
 			}
