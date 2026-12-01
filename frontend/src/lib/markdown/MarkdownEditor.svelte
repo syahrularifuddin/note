@@ -343,6 +343,9 @@
 			file.type.startsWith('image/')
 		);
 		if (!images.length) return;
+		// Text copied alongside an image (Word, Docs) pastes normally; only a
+		// bare image is taken over and uploaded.
+		if (event.clipboardData?.getData('text/plain').trim()) return;
 		event.preventDefault();
 		void uploadImages(images);
 	}
@@ -416,7 +419,17 @@
 	];
 </script>
 
-<div class="md-shell mx-auto w-full px-4 pb-10 sm:px-6" class:md-wide={view === 'split'}>
+<!-- Drops anywhere in the editor (preview, toolbar, outline) are handled here,
+     so the browser never navigates away to a dropped file. -->
+<div
+	class="md-shell mx-auto w-full px-4 pb-10 sm:px-6"
+	class:md-wide={view === 'split'}
+	role="presentation"
+	ondragover={(event) => {
+		if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+	}}
+	ondrop={onDrop}
+>
 	<div class="md-toolbar" role="toolbar" aria-label="Markdown formatting">
 		<div class="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
 			{#each actions as group, index (index)}
@@ -553,7 +566,6 @@
 					}
 				}}
 				ondragleave={() => (dragOver = false)}
-				ondrop={onDrop}
 			>
 				<textarea
 					bind:this={textarea}
