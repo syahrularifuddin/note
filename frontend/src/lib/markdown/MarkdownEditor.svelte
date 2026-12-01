@@ -129,10 +129,11 @@
 		const before = textarea.value;
 		// execCommand fires `input` synchronously, so compare with the value
 		// captured before it, not with `text` (onInput has already updated it).
-		const ok = document.execCommand?.('insertText', false, edit.insert);
-		if (!ok || (textarea.value === before && edit.insert !== before.slice(edit.from, edit.to))) {
-			const value = textarea.value;
-			textarea.value = value.slice(0, edit.from) + edit.insert + value.slice(edit.to);
+		// It can report failure after inserting, so only patch when the value is
+		// unchanged, and patch from `before` so the edit never lands twice.
+		document.execCommand?.('insertText', false, edit.insert);
+		if (textarea.value === before && edit.insert !== before.slice(edit.from, edit.to)) {
+			textarea.value = before.slice(0, edit.from) + edit.insert + before.slice(edit.to);
 		}
 		textarea.setSelectionRange(edit.selectFrom, edit.selectTo);
 		commit(textarea.value);
@@ -192,7 +193,13 @@
 		apply({ ...edit, selectFrom: start, selectTo: start + 'Column'.length });
 	}
 
+	// Esc then Tab moves focus out instead of indenting, so keyboard users
+	// are never trapped in the textarea.
+	let tabLeaves = false;
+
 	function onKeydown(event: KeyboardEvent) {
+		const leave = tabLeaves;
+		tabLeaves = event.key === 'Escape';
 		const meta = event.metaKey || event.ctrlKey;
 		const key = event.key.toLowerCase();
 		if (meta && !event.altKey) {
@@ -222,7 +229,7 @@
 				return;
 			}
 		}
-		if (event.key === 'Tab' && !meta && !event.altKey) {
+		if (event.key === 'Tab' && !meta && !event.altKey && !leave) {
 			event.preventDefault();
 			apply(indentLines(current(), event.shiftKey));
 			return;
@@ -374,6 +381,7 @@
 	}
 
 	function jumpTo(id: string) {
+		if (!id) return;
 		if (view === 'write') setView('split');
 		requestAnimationFrame(() => {
 			const target = preview?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
@@ -387,7 +395,13 @@
 		const href = link?.getAttribute('href');
 		if (href?.startsWith('#')) {
 			event.preventDefault();
-			jumpTo(decodeURIComponent(href.slice(1)));
+			let id = href.slice(1);
+			try {
+				id = decodeURIComponent(id);
+			} catch {
+				// Malformed escapes like "#100%": look the raw fragment up instead.
+			}
+			jumpTo(id);
 		}
 	}
 
@@ -542,7 +556,7 @@
 					class="md-textarea"
 					spellcheck="true"
 					placeholder={'# Start writing\n\nMarkdown works here. Drop a .md file or an image to add it.'}
-					aria-label="Markdown source"
+					aria-label="Markdown source. Tab indents; press Escape then Tab to leave the editor."
 					oninput={onInput}
 					onkeydown={onKeydown}
 					onblur={onBlur}
