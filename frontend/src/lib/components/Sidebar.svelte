@@ -69,6 +69,7 @@
 		const files = Array.from(input.files ?? []);
 		input.value = '';
 		let last: string | null = null;
+		let imported = 0;
 		for (const file of files) {
 			if (file.size > 2 * 1024 * 1024) {
 				toast(`${file.name} is over 2 MB`, 'error');
@@ -85,12 +86,13 @@
 				}
 				const created = await tree.importMarkdown(null, title, text);
 				last = created.id;
+				imported++;
 			} catch (err) {
 				toast(err instanceof Error ? err.message : `Could not import ${file.name}`, 'error');
 			}
 		}
 		if (last) {
-			toast(files.length > 1 ? `Imported ${files.length} files` : 'Imported');
+			toast(imported > 1 ? `Imported ${imported} files` : 'Imported');
 			chrome.setMobileSidebar(false);
 			await goto(`/p/${last}`);
 		}

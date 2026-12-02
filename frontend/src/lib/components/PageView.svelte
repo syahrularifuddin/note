@@ -215,7 +215,11 @@
 
 	/** Pushes a body (server reload or restored draft) into whichever editor is open. */
 	function setBody(content: JSONContent) {
-		if (content.type === 'markdown') markdownApi?.setText(content.text ?? '');
+		if (!page) return;
+		// A body of the other kind can't go into the mounted editor: swap the
+		// page content so the {#if} below remounts the matching editor with it.
+		if ((content.type === 'markdown') !== isMarkdown) page = { ...page, content: content as PageData['content'] };
+		else if (content.type === 'markdown') markdownApi?.setText(content.text ?? '');
 		else editorApi?.setContent(content);
 	}
 
@@ -385,7 +389,7 @@
 
 	{#if page.content.type === 'markdown'}
 		<MarkdownEditor
-			initialText={page.content.text}
+			initialText={page.content.text ?? ''}
 			{title}
 			onChange={(text) => saver?.updateContent({ type: 'markdown', text })}
 			onBlur={() => saver?.flush()}
