@@ -129,7 +129,10 @@ export const api = {
 			{ method: 'PATCH', body: JSON.stringify(input) }
 		);
 	},
-	movePage(id: string, input: { parent_id: string | null; after_id?: string | null }) {
+	movePage(
+		id: string,
+		input: { parent_id: string | null; after_id?: string | null; workspace_id?: string }
+	) {
 		return request<PageSummary>(`/api/pages/${encodeURIComponent(id)}/move`, {
 			method: 'POST',
 			body: JSON.stringify(input)

@@ -93,14 +93,24 @@ pub struct PatchPage {
     pub version: Option<i64>,
     pub force: Option<bool>,
     pub title: Option<String>,
+    /// Missing keeps the icon; `null` clears it.
+    #[serde(default, deserialize_with = "present")]
     pub icon: Option<Value>,
     pub content: Option<Value>,
+}
+
+/// Serde maps `null` to `None` for `Option<T>`; this keeps it as `Some(Null)`
+/// so a present-but-null field differs from a missing one.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
 pub struct MovePage {
     pub parent_id: Option<String>,
     pub after_id: Option<String>,
+    /// Moves the page and its whole subtree into this workspace.
+    pub workspace_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -360,7 +370,14 @@ pub async fn move_page(
     Path(id): Path<String>,
     Json(body): Json<MovePage>,
 ) -> ApiResult<Json<PageSummary>> {
-    let workspace_id = live_page_workspace(&state.db, &id).await?;
+    let source_workspace = live_page_workspace(&state.db, &id).await?;
+    let workspace_id = match body.workspace_id {
+        Some(target) if target != source_workspace => {
+            workspaces::ensure_exists(&state.db, &target).await?;
+            target
+        }
+        _ => source_workspace.clone(),
+    };
     let parent = body.parent_id.as_deref();
 
     if parent == Some(id.as_str()) {
@@ -369,7 +386,7 @@ pub async fn move_page(
     if let Some(parent) = parent {
         if live_page_workspace(&state.db, parent).await? != workspace_id {
             return Err(ApiError::BadRequest(
-                "a page cannot be moved into another workspace".into(),
+                "the new parent must be in the target workspace".into(),
             ));
         }
         if is_descendant(&state.db, parent, &id).await? {
@@ -402,13 +419,37 @@ pub async fn move_page(
     // make an open editor's next autosave look like a conflict. It also does not
     // change updated_at for "recent pages" purposes... it does move the page,
     // which is worth reflecting in the sidebar order only.
+    let mut tx = state.db.begin().await?;
+    if workspace_id != source_workspace {
+        // The whole subtree moves, trashed descendants included, so a later
+        // restore never puts a child under a parent in another workspace. The
+        // EXISTS guard turns a workspace deleted since the check into a 404.
+        let result = sqlx::query(
+            "WITH RECURSIVE sub(id) AS (
+                 SELECT id FROM pages WHERE id = ?1
+                 UNION ALL
+                 SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id
+             )
+             UPDATE pages SET workspace_id = ?2
+             WHERE id IN (SELECT id FROM sub)
+               AND EXISTS (SELECT 1 FROM workspaces WHERE id = ?2)",
+        )
+        .bind(&id)
+        .bind(&workspace_id)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(ApiError::NotFound);
+        }
+    }
     sqlx::query("UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?")
         .bind(parent)
         .bind(&position)
         .bind(now)
         .bind(&id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
 
     let summary = load_summary(&state.db, &id).await?;
     Ok(Json(summary))

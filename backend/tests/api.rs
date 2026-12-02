@@ -309,6 +309,48 @@ async fn title_only_patches_do_not_bump_the_version() {
 }
 
 #[tokio::test]
+async fn null_icon_clears_it() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    let page = create_page(&app, &cookie, None, "Iconic").await;
+    let id = page["id"].as_str().unwrap();
+    let path = format!("/api/pages/{id}");
+
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "icon": "🐢" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "title": "Still iconic" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = json_call(&app, Method::GET, &path, Some(&cookie), None).await;
+    assert_eq!(page["icon"], "🐢", "a missing icon keeps it");
+
+    let (status, _) = json_call(
+        &app,
+        Method::PATCH,
+        &path,
+        Some(&cookie),
+        Some(json!({ "force": true, "icon": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = json_call(&app, Method::GET, &path, Some(&cookie), None).await;
+    assert_eq!(page["icon"], Value::Null);
+}
+
+#[tokio::test]
 async fn dangerous_links_never_reach_the_database() {
     let app = setup().await;
     let cookie = login_ok(&app).await;
@@ -904,4 +946,79 @@ async fn workspaces_keep_their_page_trees_apart() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_page_moves_to_another_workspace_with_its_subtree() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    let c = Some(cookie.as_str());
+
+    let (_, work) = json_call(
+        &app,
+        Method::POST,
+        "/api/workspaces",
+        c,
+        Some(json!({ "name": "Work" })),
+    )
+    .await;
+    let work_id = work["id"].as_str().unwrap();
+
+    let root = create_page(&app, &cookie, None, "root").await;
+    let root_id = root["id"].as_str().unwrap();
+    let child = create_page(&app, &cookie, Some(root_id), "child").await;
+    let trashed = create_page(&app, &cookie, Some(root_id), "trashed").await;
+    let trashed_id = trashed["id"].as_str().unwrap();
+    json_call(
+        &app,
+        Method::DELETE,
+        &format!("/api/pages/{trashed_id}"),
+        c,
+        None,
+    )
+    .await;
+    let move_path = format!("/api/pages/{root_id}/move");
+
+    // An unknown workspace is a 404 and leaves the page where it was.
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        &move_path,
+        c,
+        Some(json!({ "parent_id": null, "workspace_id": "nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, moved) = json_call(
+        &app,
+        Method::POST,
+        &move_path,
+        c,
+        Some(json!({ "parent_id": null, "workspace_id": work_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["workspace_id"], work_id);
+
+    let (_, child) = json_call(
+        &app,
+        Method::GET,
+        &format!("/api/pages/{}", child["id"].as_str().unwrap()),
+        c,
+        None,
+    )
+    .await;
+    assert_eq!(child["workspace_id"], work_id, "children follow");
+    let (_, trash) = json_call(
+        &app,
+        Method::GET,
+        &format!("/api/trash?workspace={work_id}"),
+        c,
+        None,
+    )
+    .await;
+    assert_eq!(trash[0]["id"], trashed_id, "trashed children follow too");
+    let (_, home) = json_call(&app, Method::GET, "/api/pages?workspace=default", c, None).await;
+    assert!(home.as_array().unwrap().is_empty());
 }
