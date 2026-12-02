@@ -4,6 +4,12 @@
 	import { cheatSheet, sections, shortcuts } from '$lib/markdown/guide';
 	import { renderMarkdown } from '$lib/markdown/render';
 
+	/** Example output: headings keep their look but leave the page outline
+	   (role="none"), so the guide has one h1 and a clean heading tree. */
+	function sample(source: string) {
+		return renderMarkdown(source).replace(/<h([1-6])([\s>])/g, '<h$1 role="none"$2');
+	}
+
 	let query = $state('');
 	let mod = $state('Ctrl');
 	let copied = $state<string | null>(null);
@@ -94,7 +100,7 @@
 								<code class="font-mono text-xs break-words">{source}</code>
 							</td>
 							<td class="min-w-0 px-3 py-1 align-middle">
-								<div class="md-preview min-w-0 overflow-x-auto">{@html renderMarkdown(source)}</div>
+								<div class="md-preview min-w-0 overflow-x-auto">{@html sample(source)}</div>
 							</td>
 						</tr>
 					{/each}
@@ -176,7 +182,7 @@
 											>{example.source}</code
 										></pre>
 									<div class="md-preview min-w-0 overflow-x-auto p-3">
-										{@html renderMarkdown(example.source)}
+										{@html sample(example.source)}
 									</div>
 								</div>
 							</div>
