@@ -5,6 +5,7 @@
 	import { chrome } from '$lib/chrome.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Editor from '$lib/editor/Editor.svelte';
+	import MarkdownEditor, { type MarkdownEditorApi } from '$lib/markdown/MarkdownEditor.svelte';
 	import { CALLOUT_EMOJIS } from '$lib/editor/extensions/callout';
 	import { PageSaver, type Draft } from '$lib/editor/saver.svelte';
 	import type { EditorApi } from '$lib/editor/types';
@@ -24,6 +25,8 @@
 	let draft = $state<Draft | null>(null);
 	let iconPicker = $state(false);
 	let editorApi = $state.raw<EditorApi | null>(null);
+	let markdownApi = $state.raw<MarkdownEditorApi | null>(null);
+	const isMarkdown = $derived(page?.content.type === 'markdown');
 	let titleEl = $state<HTMLTextAreaElement | undefined>();
 	let allowLeave = false;
 	let leaving = false;
@@ -145,7 +148,8 @@
 	function onTitleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Enter') {
 			event.preventDefault();
-			editorApi?.focusStart();
+			if (isMarkdown) markdownApi?.focus();
+			else editorApi?.focusStart();
 		} else if (event.key === 'Escape') {
 			titleEl?.blur();
 		}
@@ -185,7 +189,7 @@
 			page = latest;
 			title = latest.title;
 			icon = latest.icon;
-			editorApi?.setContent(latest.content as JSONContent);
+			setBody(latest.content as JSONContent);
 			toast('Loaded the latest version');
 		} catch (err) {
 			toast(err instanceof Error ? err.message : 'Could not reload', 'error');
@@ -205,8 +209,18 @@
 		icon = stored.icon;
 		resizeTitle();
 		saver.applyDraft(stored);
-		editorApi?.setContent(stored.content);
+		setBody(stored.content);
 		tree.patchLocal(id, { title: stored.title, icon: stored.icon });
+	}
+
+	/** Pushes a body (server reload or restored draft) into whichever editor is open. */
+	function setBody(content: JSONContent) {
+		if (!page) return;
+		// A body of the other kind can't go into the mounted editor: swap the
+		// page content so the {#if} below remounts the matching editor with it.
+		if ((content.type === 'markdown') !== isMarkdown) page = { ...page, content: content as PageData['content'] };
+		else if (content.type === 'markdown') markdownApi?.setText(content.text ?? '');
+		else editorApi?.setContent(content);
 	}
 
 	function discardDraft() {
@@ -294,7 +308,9 @@
 		</div>
 	{/if}
 
-	<div class="mx-auto w-full max-w-[760px] px-4 pt-8 sm:px-6 sm:pt-12 lg:pl-16">
+	<div
+		class="mx-auto w-full px-4 pt-8 sm:px-6 sm:pt-12 {isMarkdown ? 'max-w-[1240px]' : 'max-w-[760px] lg:pl-16'}"
+	>
 		<div class="group relative">
 			{#if icon}
 				<button
@@ -371,18 +387,34 @@
 		</div>
 	</div>
 
-	<Editor
-		pageId={id}
-		initialContent={page.content as JSONContent}
-		onChange={(content) => saver?.updateContent(content)}
-		onFocus={() => {}}
-		onBlur={() => saver?.flush()}
-		onExitTitle={focusTitle}
-		onNavigate={(pageId) => goto(`/p/${pageId}`)}
-		onCreateSubpage={onCreateSubpage}
-		onSearch={() => chrome.setSearchOpen(true)}
-		onReady={(api) => {
-			editorApi = api;
-		}}
-	/>
+	<!-- The /p/[id] route wraps PageView in {#key id}, so either editor is
+	     mounted fresh for each page and never carries text across pages. -->
+	{#if page.content.type === 'markdown'}
+		<MarkdownEditor
+			initialText={page.content.text ?? ''}
+			{title}
+			onChange={(text) => saver?.updateContent({ type: 'markdown', text })}
+			onBlur={() => saver?.flush()}
+			onSaveNow={() => saver?.flush()}
+			onExitTitle={focusTitle}
+			onReady={(api) => {
+				markdownApi = api;
+			}}
+		/>
+	{:else}
+		<Editor
+			pageId={id}
+			initialContent={page.content as JSONContent}
+			onChange={(content) => saver?.updateContent(content)}
+			onFocus={() => {}}
+			onBlur={() => saver?.flush()}
+			onExitTitle={focusTitle}
+			onNavigate={(pageId) => goto(`/p/${pageId}`)}
+			onCreateSubpage={onCreateSubpage}
+			onSearch={() => chrome.setSearchOpen(true)}
+			onReady={(api) => {
+				editorApi = api;
+			}}
+		/>
+	{/if}
 {/if}
