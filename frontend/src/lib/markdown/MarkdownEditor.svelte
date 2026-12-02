@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api } from '$lib/api';
 	import Icon from '$lib/components/Icon.svelte';
 	import { toast } from '$lib/events';
@@ -106,8 +106,11 @@
 			setText(next) {
 				text = next;
 			},
-			focus() {
-				if (view === 'preview') setView('split');
+			async focus() {
+				if (view === 'preview') {
+					setView('split');
+					await tick(); // the write pane is display:none until the DOM updates
+				}
 				textarea?.focus();
 				textarea?.setSelectionRange(0, 0);
 			}
@@ -343,6 +346,9 @@
 			file.type.startsWith('image/')
 		);
 		if (!images.length) return;
+		// Text copied alongside an image (Word, Docs) pastes normally; only a
+		// bare image is taken over and uploaded.
+		if (event.clipboardData?.getData('text/plain').trim()) return;
 		event.preventDefault();
 		void uploadImages(images);
 	}
@@ -384,13 +390,16 @@
 		}
 	}
 
-	function jumpTo(id: string) {
+	async function jumpTo(id: string) {
 		if (!id) return;
-		if (view === 'write') setView('split');
-		requestAnimationFrame(() => {
-			const target = preview?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-			if (target && preview) preview.scrollTo({ top: target.offsetTop - 12, behavior: 'smooth' });
-		});
+		if (view === 'write') {
+			setView('split');
+			// The preview stops rendering in write view; bring it up to date first.
+			rendered = renderMarkdown(text);
+			await tick();
+		}
+		const target = preview?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+		if (target && preview) preview.scrollTo({ top: target.offsetTop - 12, behavior: 'smooth' });
 	}
 
 	function onPreviewClick(event: MouseEvent) {
@@ -416,7 +425,17 @@
 	];
 </script>
 
-<div class="md-shell mx-auto w-full px-4 pb-10 sm:px-6" class:md-wide={view === 'split'}>
+<!-- Drops anywhere in the editor (preview, toolbar, outline) are handled here,
+     so the browser never navigates away to a dropped file. -->
+<div
+	class="md-shell mx-auto w-full px-4 pb-10 sm:px-6"
+	class:md-wide={view === 'split'}
+	role="presentation"
+	ondragover={(event) => {
+		if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+	}}
+	ondrop={onDrop}
+>
 	<div class="md-toolbar" role="toolbar" aria-label="Markdown formatting">
 		<div class="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
 			{#each actions as group, index (index)}
@@ -482,12 +501,12 @@
 						onclick={() => (exportOpen = false)}
 					></button>
 					<div class="hs-menu absolute right-0 top-full z-50 mt-1 w-[200px]" role="menu">
-						{#each [
+						{#each ([
 							{ key: 'md', label: 'Download .md', icon: 'download' },
 							{ key: 'html', label: 'Download .html', icon: 'file' },
 							{ key: 'copy-md', label: 'Copy markdown', icon: 'copy' },
 							{ key: 'copy-html', label: 'Copy HTML', icon: 'code' }
-						] as const as option (option.key)}
+						] as const) as option (option.key)}
 							<button
 								type="button"
 								role="menuitem"
@@ -553,7 +572,6 @@
 					}
 				}}
 				ondragleave={() => (dragOver = false)}
-				ondrop={onDrop}
 			>
 				<textarea
 					bind:this={textarea}
