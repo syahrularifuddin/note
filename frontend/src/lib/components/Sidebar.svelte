@@ -11,7 +11,7 @@
 
 	let renamingId = $state<string | null>(null);
 	let renameValue = $state('');
-	let menu = $state<{ id: string; x: number; y: number } | null>(null);
+	let menu = $state<{ id: string; x: number; y: number; pickWorkspace?: boolean } | null>(null);
 	let workspaceMenu = $state(false);
 	let suppressClick = false;
 
@@ -130,9 +130,30 @@
 		menu = { id, x: Math.min(rect.left, window.innerWidth - 210), y: rect.bottom + 4 };
 	}
 
-	type MenuAction = 'rename' | 'child' | 'child-md' | 'duplicate' | 'trash';
+	async function moveToWorkspace(workspaceId: string) {
+		const target = menu ? tree.byId(menu.id) : undefined;
+		menu = null;
+		if (!target) return;
+		const name = tree.workspaces.find((entry) => entry.id === workspaceId)?.name ?? 'workspace';
+		// Read before the move: the refresh drops the subtree from this tree.
+		const viewing = currentId !== null && isSelfOrDescendant(currentId, target.id);
+		try {
+			await tree.moveToWorkspace(target.id, workspaceId);
+			toast(`Moved to ${name}`);
+			// Follow an open page so the sidebar still shows it.
+			if (viewing) await tree.selectWorkspace(workspaceId);
+		} catch (err) {
+			toast(err instanceof Error ? err.message : 'Could not move the page', 'error');
+		}
+	}
+
+	type MenuAction = 'rename' | 'child' | 'child-md' | 'duplicate' | 'workspace' | 'trash';
 
 	async function menuAction(action: MenuAction) {
+		if (action === 'workspace' && menu) {
+			menu = { ...menu, pickWorkspace: true };
+			return;
+		}
 		const target = menu ? tree.byId(menu.id) : undefined;
 		menu = null;
 		if (!target) return;
@@ -594,7 +615,22 @@
 		style:top="{menu.y}px"
 		role="menu"
 	>
-		{#each [{ key: 'rename', label: 'Rename', icon: 'type' }, { key: 'child', label: 'Add page inside', icon: 'plus' }, { key: 'child-md', label: 'Add markdown inside', icon: 'markdown' }, { key: 'duplicate', label: 'Duplicate', icon: 'copy' }, { key: 'trash', label: 'Move to trash', icon: 'trash' }] as option (option.key)}
+		{#if menu.pickWorkspace}
+			<p class="px-2.5 pt-1 pb-1.5 font-mono text-[11px] uppercase tracking-wide text-muted">
+				Move to
+			</p>
+			{#each tree.workspaces.filter((entry) => entry.id !== tree.workspaceId) as workspace (workspace.id)}
+				<button
+					type="button"
+					role="menuitem"
+					class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-base-200"
+					onclick={() => moveToWorkspace(workspace.id)}
+				>
+					<span class="min-w-0 flex-1 truncate">{workspace.name}</span>
+				</button>
+			{/each}
+		{:else}
+		{#each [{ key: 'rename', label: 'Rename', icon: 'type' }, { key: 'child', label: 'Add page inside', icon: 'plus' }, { key: 'child-md', label: 'Add markdown inside', icon: 'markdown' }, { key: 'duplicate', label: 'Duplicate', icon: 'copy' }, ...(tree.workspaces.length > 1 ? [{ key: 'workspace', label: 'Move to workspace', icon: 'chevronRight' }] : []), { key: 'trash', label: 'Move to trash', icon: 'trash' }] as option (option.key)}
 			<button
 				type="button"
 				role="menuitem"
@@ -608,5 +644,6 @@
 				{option.label}
 			</button>
 		{/each}
+		{/if}
 	</div>
 {/if}
