@@ -79,9 +79,10 @@
 				let text = (await file.text()).replace(/\r\n?/g, '\n');
 				let title = file.name.replace(/\.[^.]+$/, '');
 				// A leading "# Title" becomes the page title instead of a duplicate heading.
-				const heading = text.match(/^#\s+(.+)\n+/);
-				if (heading) {
-					title = heading[1].trim();
+				text = text.replace(/^\uFEFF/, '');
+				const heading = text.match(/^#[ \t]+(.*?)[ \t]*(?:\n+|$)/);
+				if (heading?.[1]) {
+					title = heading[1];
 					text = text.slice(heading[0].length);
 				}
 				const created = await tree.importMarkdown(null, title, text);

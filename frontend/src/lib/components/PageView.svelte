@@ -387,6 +387,8 @@
 		</div>
 	</div>
 
+	<!-- The /p/[id] route wraps PageView in {#key id}, so either editor is
+	     mounted fresh for each page and never carries text across pages. -->
 	{#if page.content.type === 'markdown'}
 		<MarkdownEditor
 			initialText={page.content.text ?? ''}
