@@ -528,6 +528,15 @@
 		>
 			<Icon name="upload" size={15} />
 		</button>
+		<a
+			href="/guide/markdown"
+			class="focus-ring grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-base-300"
+			aria-label="Markdown guide"
+			title="Markdown guide"
+			onclick={() => chrome.setMobileSidebar(false)}
+		>
+			<Icon name="help" size={15} />
+		</a>
 		<input
 			bind:this={importInput}
 			type="file"
