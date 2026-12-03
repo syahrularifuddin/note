@@ -263,3 +263,7 @@ hash lives only in the VPS environment file. Uploads are private to the session,
 images are type-checked by their bytes, SVGs are refused, and link schemes in
 documents are restricted server-side as well as in the editor. Markdown page
 text is stored as typed and sanitised at render time instead.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
