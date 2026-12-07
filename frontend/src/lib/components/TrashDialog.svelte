@@ -102,7 +102,7 @@
 				{#if loading}
 					<p class="px-3 py-6 text-center text-sm text-muted">Loading…</p>
 				{:else if !items.length}
-					<p class="px-3 py-8 text-center font-hand text-lg text-muted">Trash is empty.</p>
+					<p class="px-3 py-8 text-center text-sm text-muted">Trash is empty.</p>
 				{/if}
 				{#each items as item (item.id)}
 					<div class="flex items-center gap-2 rounded-xl px-2 py-2 hover:bg-base-200">

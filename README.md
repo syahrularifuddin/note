@@ -5,7 +5,7 @@
 [![Bun](https://img.shields.io/badge/Bun-runtime%20%26%20package%20manager-000000?logo=bun&logoColor=white)](https://bun.sh)
 [![SvelteKit](https://img.shields.io/badge/SvelteKit-Svelte%205-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev)
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white)](https://ghcr.io/syahrularifuddin/note)
-[![Live](https://img.shields.io/badge/live-note.halosyahrul.com-17794D?logo=googlechrome&logoColor=white)](https://note.halosyahrul.com)
+[![Live](https://img.shields.io/badge/live-note.halosyahrul.com-1456F0?logo=googlechrome&logoColor=white)](https://note.halosyahrul.com)
 
 A self-hosted, single-user notebook that feels like Notion: a block-based editor
 with slash commands, Markdown shortcuts, a block gutter, nested pages, search

@@ -97,6 +97,6 @@
 			</button>
 		</form>
 
-		<p class="mt-5 text-center font-hand text-lg text-muted">your notes, your server.</p>
+		<p class="mt-5 text-center text-sm text-muted">your notes, your server.</p>
 	</div>
 </main>

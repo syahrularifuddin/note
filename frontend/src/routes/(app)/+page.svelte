@@ -46,7 +46,7 @@
 	</div>
 {:else}
 	<div class="mx-auto flex w-full max-w-2xl flex-col items-start px-6 py-16 sm:py-24">
-		<p class="font-hand text-2xl text-brand">a clean page</p>
+		<p class="font-bold text-secondary">a clean page</p>
 		<h1 class="mt-2 font-display text-4xl font-bold tracking-tight sm:text-5xl">
 			Nothing written yet.
 		</h1>
