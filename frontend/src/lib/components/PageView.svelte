@@ -250,7 +250,7 @@
 	</div>
 {:else if error}
 	<div class="mx-auto flex max-w-md flex-col items-start px-6 py-24">
-		<p class="font-hand text-2xl text-teal">hmm</p>
+		<p class="text-sm font-semibold text-secondary">Something went wrong</p>
 		<h1 class="mt-2 font-display text-3xl font-bold tracking-tight">{error}</h1>
 		<button
 			type="button"

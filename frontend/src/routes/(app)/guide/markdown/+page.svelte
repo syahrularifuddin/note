@@ -76,7 +76,7 @@
 
 <div class="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
 	<header>
-		<p class="font-hand text-2xl text-brand">a quick reference</p>
+		<p class="font-bold text-secondary">a quick reference</p>
 		<h1 class="mt-1 font-display text-4xl font-bold tracking-tight">Markdown guide</h1>
 		<p class="mt-2 max-w-xl text-muted">
 			Everything the markdown editor understands, with each example rendered exactly as the preview
@@ -144,7 +144,7 @@
 
 		<div class="min-w-0 space-y-12">
 			{#if !toc.length}
-				<p class="py-8 text-center font-hand text-lg text-muted">
+				<p class="py-8 text-center text-sm text-muted">
 					Nothing matches “{query.trim()}”.
 				</p>
 			{/if}
