@@ -1,0 +1,92 @@
+# Temporary ops run: add the shared Google OAuth creds to the VPS .env and hand
+# the existing (owner-owned) data to the Google account, before its first
+# sign-in. Remove after use.
+name: VPS Ops
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-ops
+
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Google sign-in and hand over data
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script_stop: true
+          envs: GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET
+          script: |
+            set -eu
+            cd /opt/note
+
+            if sudo grep -q '^GOOGLE_CLIENT_ID=' .env; then
+              echo ".env already has GOOGLE_CLIENT_ID"
+            else
+              printf '\n# Google sign-in: same OAuth client as the expense app.\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\n' \
+                "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" | sudo tee -a .env >/dev/null
+              echo "added GOOGLE_CLIENT_ID/SECRET to .env"
+            fi
+
+            docker compose stop note-api
+
+            sudo python3 - <<'PYEOF'
+            import sqlite3, uuid, time
+
+            db = "/opt/note/data/note.db"
+            email = "sayamanusia2000@gmail.com"
+            con = sqlite3.connect(db, timeout=30)
+            cur = con.cursor()
+
+            tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            assert "users" in tables, "migration 0004 (users) not applied yet; restart note-api first"
+
+            row = cur.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+            if row:
+                uid = row[0]
+                print("google user already exists:", uid)
+            else:
+                uid = str(uuid.uuid4())
+                cur.execute(
+                    "INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)",
+                    (uid, email, int(time.time() * 1000)),
+                )
+                print("created google user:", uid)
+
+            for table in ("workspaces", "uploads"):
+                n = cur.execute(
+                    f"UPDATE {table} SET user_id = ? WHERE user_id = 'owner'", (uid,)
+                ).rowcount
+                print(f"{table}: moved {n} row(s) to google user")
+
+            con.commit()
+            print("users:", cur.execute("SELECT id, email FROM users").fetchall())
+            print("workspaces per user:", cur.execute(
+                "SELECT user_id, COUNT(*) FROM workspaces GROUP BY user_id").fetchall())
+            print("pages per user (via workspace):", cur.execute(
+                "SELECT w.user_id, COUNT(p.id) FROM workspaces w "
+                "LEFT JOIN pages p ON p.workspace_id = w.id GROUP BY w.user_id").fetchall())
+            con.close()
+            PYEOF
+
+            docker compose up -d --remove-orphans
+            echo "waiting for note-api health..."
+            for i in $(seq 1 30); do
+              status=$(docker inspect --format '{{.State.Health.Status}}' note-note-api-1 2>/dev/null || docker inspect --format '{{.State.Health.Status}}' $(sudo docker ps -q --filter name=note-api | head -1) 2>/dev/null || echo unknown)
+              [ "$status" = "healthy" ] && break
+              sleep 2
+            done
+            echo "health: $status"
+            sleep 2
+            echo "== /api/auth/google probe (expect 302 to accounts.google.com):"
+            curl -s -o /dev/null -w "HTTP %{http_code} -> %{redirect_url}\n" \
+              -H "Host: note.halosyahrul.com" http://127.0.0.1:8080/api/auth/google || true
