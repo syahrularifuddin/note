@@ -1,6 +1,4 @@
-# Temporary ops run: add the shared Google OAuth creds to the VPS .env and hand
-# the existing (owner-owned) data to the Google account, before its first
-# sign-in. Remove after use.
+# Temporary ops run: debug why note-api does not see the Google creds.
 name: VPS Ops
 
 on:
@@ -16,37 +14,24 @@ jobs:
   ops:
     runs-on: ubuntu-latest
     steps:
-      - name: Configure Google sign-in and hand over data
+      - name: Inspect container
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          envs: GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET,GOOGLE_EMAIL,DB_B64
           script: |
-            set -eu
             cd /opt/note
-            echo "step1: google creds in .env"
-            if sudo grep -q '^GOOGLE_CLIENT_ID=' .env; then
-              echo "  already present"
-            else
-              printf '\n# Google sign-in: same OAuth client as the expense app.\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\n' \
-                "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" | sudo tee -a .env >/dev/null
-              echo "  added"
-            fi
-            echo "step2: stop note-api"
-            docker compose stop note-api
-            echo "step3: db handover (python3 on host)"
-            printf '%s' "$DB_B64" | base64 -d | sudo python3 -
-            echo "step4: start stack"
-            docker compose up -d --remove-orphans
-            echo "step5: wait for health"
-            sleep 8
-            docker compose ps
-            echo "step6: auth probe (expect 302 to accounts.google.com)"
-            curl -s -o /dev/null -w "HTTP %{http_code} -> %{redirect_url}\n" \
-              -H "Host: note.halosyahrul.com" http://127.0.0.1:8080/api/auth/google || true
-        env:
-          GOOGLE_EMAIL: sayamanusia2000@gmail.com
-          DB_B64: CmltcG9ydCBzcWxpdGUzLCB1dWlkLCB0aW1lCgpkYiA9ICIvb3B0L25vdGUvZGF0YS9ub3RlLmRiIgplbWFpbCA9ICJzYXlhbWFudXNpYTIwMDBAZ21haWwuY29tIgpjb24gPSBzcWxpdGUzLmNvbm5lY3QoZGIsIHRpbWVvdXQ9MzApCmN1ciA9IGNvbi5jdXJzb3IoKQoKdGFibGVzID0ge3JbMF0gZm9yIHIgaW4gY3VyLmV4ZWN1dGUoIlNFTEVDVCBuYW1lIEZST00gc3FsaXRlX21hc3RlciBXSEVSRSB0eXBlPSd0YWJsZSciKX0KYXNzZXJ0ICJ1c2VycyIgaW4gdGFibGVzLCAibWlncmF0aW9uIDAwMDQgKHVzZXJzKSBub3QgYXBwbGllZCB5ZXQ7IHJlc3RhcnQgbm90ZS1hcGkgZmlyc3QiCgpyb3cgPSBjdXIuZXhlY3V0ZSgiU0VMRUNUIGlkIEZST00gdXNlcnMgV0hFUkUgZW1haWwgPSA/IiwgKGVtYWlsLCkpLmZldGNob25lKCkKaWYgcm93OgogICAgdWlkID0gcm93WzBdCiAgICBwcmludCgiZ29vZ2xlIHVzZXIgYWxyZWFkeSBleGlzdHM6IiwgdWlkKQplbHNlOgogICAgdWlkID0gc3RyKHV1aWQudXVpZDQoKSkKICAgIGN1ci5leGVjdXRlKCJJTlNFUlQgSU5UTyB1c2VycyAoaWQsIGVtYWlsLCBjcmVhdGVkX2F0KSBWQUxVRVMgKD8sID8sID8pIiwKICAgICAgICAgICAgICAgICh1aWQsIGVtYWlsLCBpbnQodGltZS50aW1lKCkgKiAxMDAwKSkpCiAgICBwcmludCgiY3JlYXRlZCBnb29nbGUgdXNlcjoiLCB1aWQpCgpmb3IgdGFibGUgaW4gKCJ3b3Jrc3BhY2VzIiwgInVwbG9hZHMiKToKICAgIG4gPSBjdXIuZXhlY3V0ZShmIlVQREFURSB7dGFibGV9IFNFVCB1c2VyX2lkID0gPyBXSEVSRSB1c2VyX2lkID0gJ293bmVyJyIsICh1aWQsKSkucm93Y291bnQKICAgIHByaW50KGYie3RhYmxlfTogbW92ZWQge259IHJvdyhzKSB0byBnb29nbGUgdXNlciIpCgpjb24uY29tbWl0KCkKcHJpbnQoInVzZXJzOiIsIGN1ci5leGVjdXRlKCJTRUxFQ1QgaWQsIGVtYWlsIEZST00gdXNlcnMiKS5mZXRjaGFsbCgpKQpwcmludCgid29ya3NwYWNlcyBwZXIgdXNlcjoiLCBjdXIuZXhlY3V0ZSgiU0VMRUNUIHVzZXJfaWQsIENPVU5UKCopIEZST00gd29ya3NwYWNlcyBHUk9VUCBCWSB1c2VyX2lkIikuZmV0Y2hhbGwoKSkKcHJpbnQoInBhZ2VzIHBlciB1c2VyOiIsIGN1ci5leGVjdXRlKCJTRUxFQ1Qgdy51c2VyX2lkLCBDT1VOVChwLmlkKSBGUk9NIHdvcmtzcGFjZXMgdyBMRUZUIEpPSU4gcGFnZXMgcCBPTiBwLndvcmtzcGFjZV9pZCA9IHcuaWQgR1JPVVAgQlkgdy51c2VyX2lkIikuZmV0Y2hhbGwoKSkKY29uLmNsb3NlKCkK
+            echo "== .env on host (keys only):"
+            sudo grep -oE '^[A-Z_]+' .env
+            echo "== .env inside container (keys only):"
+            docker exec note-note-api-1 sh -c "grep -oE '^[A-Z_]+' /app/.env"
+            echo "== container image / created:"
+            docker inspect note-note-api-1 --format '{{.Image}} {{.Created}}'
+            echo "== auth route from inside container:"
+            docker exec note-note-api-1 curl -s -o /dev/null \
+              -w "HTTP %{http_code} -> %{redirect_url}\n" \
+              -H "Host: note.halosyahrul.com" http://127.0.0.1:8080/api/auth/google
+            echo "== latest deployed image sha:"
+            sudo docker images --digests ghcr.io/syahrularifuddin/note/backend | head -3
