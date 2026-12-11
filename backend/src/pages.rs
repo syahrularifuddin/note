@@ -1,11 +1,12 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use crate::auth::UserId;
 use crate::content;
 use crate::db;
 use crate::error::{ApiError, ApiResult};
@@ -120,15 +121,18 @@ pub struct WorkspaceFilter {
 
 pub async fn list(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Query(filter): Query<WorkspaceFilter>,
 ) -> ApiResult<Json<Vec<PageSummary>>> {
     let rows: Vec<SummaryRow> = sqlx::query_as(
         "SELECT id, parent_id, title, icon, position, updated_at,
                 kind, workspace_id
          FROM pages WHERE deleted_at IS NULL AND (?1 IS NULL OR workspace_id = ?1)
+           AND workspace_id IN (SELECT id FROM workspaces WHERE user_id = ?2)
          ORDER BY position",
     )
     .bind(filter.workspace)
+    .bind(&user.0)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(
@@ -151,25 +155,34 @@ pub async fn list(
     ))
 }
 
-pub async fn get(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Page>> {
+pub async fn get(
+    State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Page>> {
+    ensure_owned(&state.db, &user, &id).await?;
     let page = load_page(&state.db, &id).await?;
     Ok(Json(page))
 }
 
 pub async fn create(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Json(body): Json<CreatePage>,
 ) -> ApiResult<Json<Page>> {
     let parent = body.parent_id.as_deref();
     let workspace_id = match parent {
-        Some(parent) => live_page_workspace(&state.db, parent).await?,
+        Some(parent) => {
+            ensure_owned(&state.db, &user, parent).await?;
+            live_page_workspace(&state.db, parent).await?
+        }
         None => {
             let id = match body.workspace_id {
                 Some(id) => id,
                 // "default" itself can be deleted, so fall back to the oldest.
-                None => workspaces::first(&state.db).await?,
+                None => workspaces::first(&state.db, &user).await?,
             };
-            workspaces::ensure_exists(&state.db, &id).await?;
+            workspaces::ensure_exists(&state.db, &user, &id).await?;
             id
         }
     };
@@ -252,9 +265,11 @@ fn page_kind(content: &Value) -> &'static str {
 
 pub async fn patch(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Path(id): Path<String>,
     Json(body): Json<PatchPage>,
 ) -> ApiResult<Json<Value>> {
+    ensure_owned(&state.db, &user, &id).await?;
     let current = load_page(&state.db, &id).await?;
     let force = body.force.unwrap_or(false);
     let now = db::now_ms();
@@ -367,13 +382,17 @@ pub async fn patch(
 
 pub async fn move_page(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Path(id): Path<String>,
     Json(body): Json<MovePage>,
 ) -> ApiResult<Json<PageSummary>> {
+    // The target workspace is checked below, and the new parent has to live in
+    // it, so the parent needs no ownership check of its own.
+    ensure_owned(&state.db, &user, &id).await?;
     let source_workspace = live_page_workspace(&state.db, &id).await?;
     let workspace_id = match body.workspace_id {
         Some(target) if target != source_workspace => {
-            workspaces::ensure_exists(&state.db, &target).await?;
+            workspaces::ensure_exists(&state.db, &user, &target).await?;
             target
         }
         _ => source_workspace.clone(),
@@ -455,7 +474,12 @@ pub async fn move_page(
     Ok(Json(summary))
 }
 
-pub async fn trash(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn trash(
+    State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    ensure_owned(&state.db, &user, &id).await?;
     ensure_live_page(&state.db, &id).await?;
     let now = db::now_ms();
     let group = Uuid::new_v4().to_string();
@@ -480,6 +504,7 @@ pub async fn trash(State(state): State<AppState>, Path(id): Path<String>) -> Api
 
 pub async fn trash_list(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Query(filter): Query<WorkspaceFilter>,
 ) -> ApiResult<Json<Vec<TrashItem>>> {
     let rows: Vec<TrashRow> = sqlx::query_as(
@@ -489,10 +514,12 @@ pub async fn trash_list(
          LEFT JOIN pages parent ON parent.id = p.parent_id
          WHERE p.deleted_at IS NOT NULL
            AND (?1 IS NULL OR p.workspace_id = ?1)
+           AND p.workspace_id IN (SELECT id FROM workspaces WHERE user_id = ?2)
            AND (parent.id IS NULL OR parent.deleted_at IS NULL OR parent.trash_group IS NOT p.trash_group)
          ORDER BY p.deleted_at DESC",
     )
     .bind(filter.workspace)
+    .bind(&user.0)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(
@@ -511,8 +538,10 @@ pub async fn trash_list(
 
 pub async fn restore(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Page>> {
+    ensure_owned(&state.db, &user, &id).await?;
     let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT parent_id, trash_group FROM pages WHERE id = ? AND deleted_at IS NOT NULL",
     )
@@ -564,15 +593,10 @@ pub async fn restore(
 
 pub async fn permanent(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM pages WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(&state.db)
-        .await?;
-    if exists.is_none() {
-        return Err(ApiError::NotFound);
-    }
+    ensure_owned(&state.db, &user, &id).await?;
     // Delete the whole subtree, including descendants that were trashed earlier.
     sqlx::query(
         "WITH RECURSIVE sub(id) AS (
@@ -589,6 +613,22 @@ pub async fn permanent(
 }
 
 // ---------- helpers ----------
+
+/// 404 unless the page, live or trashed, sits in one of the user's workspaces;
+/// somebody else's page looks exactly like a missing one. Every handler that
+/// takes a page id calls this before anything else. A subtree never spans
+/// workspaces, so checking its root covers the descendants too.
+async fn ensure_owned(pool: &SqlitePool, user: &UserId, id: &str) -> ApiResult<()> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT 1 FROM pages p JOIN workspaces w ON w.id = p.workspace_id
+         WHERE p.id = ? AND w.user_id = ?",
+    )
+    .bind(id)
+    .bind(&user.0)
+    .fetch_optional(pool)
+    .await?;
+    row.map(|_| ()).ok_or(ApiError::NotFound)
+}
 
 pub async fn load_page(pool: &SqlitePool, id: &str) -> ApiResult<Page> {
     let row: Option<PageRow> = sqlx::query_as(

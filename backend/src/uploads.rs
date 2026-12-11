@@ -1,10 +1,11 @@
 use axum::extract::{Multipart, Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::auth::UserId;
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::AppState;
@@ -26,6 +27,7 @@ pub struct UploadResponse {
 
 pub async fn upload(
     State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
     mut multipart: Multipart,
 ) -> ApiResult<Json<UploadResponse>> {
     while let Some(field) = multipart
@@ -54,13 +56,15 @@ pub async fn upload(
         let filename = format!("{id}.{ext}");
         tokio::fs::write(state.uploads_dir.join(&filename), &data).await?;
         sqlx::query(
-            "INSERT INTO uploads (id, filename, mime, size, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO uploads (id, filename, mime, size, created_at, user_id)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(&filename)
         .bind(mime)
         .bind(data.len() as i64)
         .bind(db::now_ms())
+        .bind(&user.0)
         .execute(&state.db)
         .await?;
 
@@ -74,10 +78,15 @@ pub async fn upload(
     Err(ApiError::BadRequest("missing `file` field".into()))
 }
 
-pub async fn file(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult<Response> {
+pub async fn file(
+    State(state): State<AppState>,
+    Extension(user): Extension<UserId>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
     let row: Option<(String, String)> =
-        sqlx::query_as("SELECT filename, mime FROM uploads WHERE id = ?")
+        sqlx::query_as("SELECT filename, mime FROM uploads WHERE id = ? AND user_id = ?")
             .bind(&id)
+            .bind(&user.0)
             .fetch_optional(&state.db)
             .await?;
     let Some((filename, mime)) = row else {

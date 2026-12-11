@@ -72,6 +72,9 @@ export const api = {
 			body: JSON.stringify({ password })
 		});
 	},
+	providers() {
+		return request<{ google: boolean }>('/api/auth/providers');
+	},
 	async logout() {
 		await request<unknown>('/api/auth/logout', { method: 'POST' });
 	},

@@ -4,6 +4,13 @@ use std::path::PathBuf;
 use anyhow::bail;
 use argon2::password_hash::PasswordHash;
 
+/// Google sign-in. Any Google account may sign in; each gets its own notebook.
+#[derive(Debug, Clone)]
+pub struct GoogleConfig {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// argon2id PHC string from `note-backend hash-password`.
@@ -14,6 +21,8 @@ pub struct Config {
     /// Off only for plain-http local runs; on in production.
     pub cookie_secure: bool,
     pub session_ttl_secs: i64,
+    /// None hides Google sign-in; the password keeps working either way.
+    pub google: Option<GoogleConfig>,
 }
 
 impl Config {
@@ -50,6 +59,21 @@ impl Config {
             Err(_) => true,
         };
 
+        let var = |key: &str| env::var(key).unwrap_or_default().trim().to_string();
+        let client_id = var("GOOGLE_CLIENT_ID");
+        let google = if client_id.is_empty() {
+            None
+        } else {
+            let client_secret = var("GOOGLE_CLIENT_SECRET");
+            if client_secret.is_empty() {
+                bail!("GOOGLE_CLIENT_ID is set, so GOOGLE_CLIENT_SECRET is required too.");
+            }
+            Some(GoogleConfig {
+                client_id,
+                client_secret,
+            })
+        };
+
         Ok(Self {
             password_hash,
             database_path,
@@ -57,6 +81,7 @@ impl Config {
             port,
             cookie_secure,
             session_ttl_secs: 30 * 24 * 60 * 60,
+            google,
         })
     }
 }

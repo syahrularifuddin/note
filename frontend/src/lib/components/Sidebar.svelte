@@ -313,8 +313,9 @@
 
 	async function logout() {
 		await api.logout().catch(() => {});
-		session.set(false);
-		await goto('/login');
+		// A full reload, not goto: the next account to sign in must not start
+		// from this one's in-memory page tree.
+		location.assign('/login');
 	}
 
 	function onKeydown(event: KeyboardEvent) {

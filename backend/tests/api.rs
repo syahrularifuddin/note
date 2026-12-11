@@ -3,7 +3,7 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use note_backend::config::Config;
-use note_backend::{app, build_state, hash_password};
+use note_backend::{app, auth, build_state, hash_password, AppState};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -12,6 +12,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 struct TestApp {
     router: Router,
+    state: AppState,
     #[allow(dead_code)]
     dir: TempDir,
 }
@@ -25,10 +26,15 @@ async fn setup() -> TestApp {
         port: 0,
         cookie_secure: false,
         session_ttl_secs: 3600,
+        google: Some(note_backend::config::GoogleConfig {
+            client_id: "test-client".into(),
+            client_secret: "test-secret".into(),
+        }),
     };
     let state = build_state(config).await.unwrap();
     TestApp {
-        router: app(state),
+        router: app(state.clone()),
+        state,
         dir,
     }
 }
@@ -796,6 +802,11 @@ async fn uploads_validate_by_content_and_are_only_served_to_sessions() {
     assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
     assert_eq!(bytes, png);
 
+    // Another account cannot fetch it, even with the id.
+    let other = google_session(&app, "me@example.com").await;
+    let (status, _) = json_call(&app, Method::GET, &url, Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     // SVG is refused even when the extension says .png.
     let mut request = multipart_request("boundary123", b"<svg onload=\"alert(1)\"/>", "x.png");
     request
@@ -1021,4 +1032,175 @@ async fn a_page_moves_to_another_workspace_with_its_subtree() {
     assert_eq!(trash[0]["id"], trashed_id, "trashed children follow too");
     let (_, home) = json_call(&app, Method::GET, "/api/pages?workspace=default", c, None).await;
     assert!(home.as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn google_sign_in_redirects_and_rejects_a_forged_callback() {
+    let app = setup().await;
+
+    let request = Request::builder()
+        .uri("/api/auth/google")
+        .header(header::HOST, "localhost:5173")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::FOUND);
+    let location = headers[header::LOCATION].to_str().unwrap();
+    assert!(location.starts_with("https://accounts.google.com/"));
+    assert!(location.contains("client_id=test-client"));
+    assert!(location
+        .contains("redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Fapi%2Fauth%2Fgoogle%2Fcallback"));
+    assert!(headers[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .starts_with("note_oauth_state="));
+
+    // No state cookie, or one that does not match: no session, back to login.
+    for cookie in [None, Some("note_oauth_state=other")] {
+        let mut builder = Request::builder()
+            .uri("/api/auth/google/callback?code=abc&state=forged")
+            .header(header::HOST, "localhost:5173");
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
+        let (status, headers, _) = send(&app, builder.body(Body::empty()).unwrap()).await;
+        assert_eq!(status, StatusCode::FOUND);
+        assert_eq!(headers[header::LOCATION], "/login?error=google");
+        assert!(headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .all(|value| !value.to_str().unwrap().starts_with("note_session=")));
+    }
+}
+
+/// A session cookie for a Google account, minus the round trip to Google.
+async fn google_session(app: &TestApp, email: &str) -> String {
+    let user = auth::google_user(&app.state, email).await.unwrap();
+    let cookie = auth::issue_session(&app.state, note_backend::db::now_ms(), &user)
+        .await
+        .unwrap();
+    cookie.split(';').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn each_account_only_reaches_its_own_notebook() {
+    let app = setup().await;
+    let owner = login_ok(&app).await;
+    let secret = create_page(&app, &owner, None, "Owner secret plans").await;
+    let secret_id = secret["id"].as_str().unwrap();
+    let child = create_page(&app, &owner, Some(secret_id), "Owner child").await;
+    let child_id = child["id"].as_str().unwrap();
+
+    // Signing in twice lands on the same user.
+    let other = google_session(&app, "me@example.com").await;
+    assert_eq!(
+        auth::google_user(&app.state, "me@example.com")
+            .await
+            .unwrap(),
+        auth::google_user(&app.state, "me@example.com")
+            .await
+            .unwrap()
+    );
+
+    // A fresh account starts with one empty workspace of its own.
+    let (_, workspaces) = json_call(&app, Method::GET, "/api/workspaces", Some(&other), None).await;
+    let workspaces = workspaces.as_array().unwrap();
+    assert_eq!(workspaces.len(), 1);
+    let mine = workspaces[0]["id"].as_str().unwrap();
+    assert_ne!(mine, "default");
+
+    for path in [
+        "/api/pages",
+        "/api/pages?workspace=default",
+        "/api/trash?workspace=default",
+        "/api/search",
+        "/api/search?q=secret",
+        "/api/search?q=secret&workspace=default",
+    ] {
+        let (status, body) = json_call(&app, Method::GET, path, Some(&other), None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert_eq!(body, json!([]), "{path}");
+    }
+
+    // Somebody else's page or workspace is a 404, for reads and writes alike.
+    let own = create_page(&app, &other, None, "Mine").await;
+    assert_eq!(own["workspace_id"], mine);
+    let own_id = own["id"].as_str().unwrap();
+    let page = format!("/api/pages/{secret_id}");
+    let denied = [
+        (Method::GET, page.clone(), None),
+        (
+            Method::PATCH,
+            page.clone(),
+            Some(json!({ "force": true, "title": "pwned" })),
+        ),
+        (Method::DELETE, page.clone(), None),
+        (Method::DELETE, format!("{page}/permanent"), None),
+        (Method::POST, format!("{page}/restore"), None),
+        (
+            Method::POST,
+            format!("{page}/move"),
+            Some(json!({ "parent_id": null, "workspace_id": mine })),
+        ),
+        (
+            Method::POST,
+            format!("/api/pages/{own_id}/move"),
+            Some(json!({ "parent_id": null, "workspace_id": "default" })),
+        ),
+        (
+            Method::POST,
+            "/api/pages".to_string(),
+            Some(json!({ "parent_id": secret_id })),
+        ),
+        (
+            Method::POST,
+            "/api/pages".to_string(),
+            Some(json!({ "workspace_id": "default" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/workspaces/default".to_string(),
+            Some(json!({ "name": "pwned" })),
+        ),
+        (Method::DELETE, "/api/workspaces/default".to_string(), None),
+    ];
+    for (method, path, body) in denied {
+        let label = format!("{method} {path}");
+        let (status, _) = json_call(&app, method, &path, Some(&other), body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label}");
+    }
+    // Moving under a foreign parent fails on the workspace mismatch instead.
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        &format!("/api/pages/{own_id}/move"),
+        Some(&other),
+        Some(json!({ "parent_id": child_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The owner's notebook is untouched, and does not see the other account's.
+    let (_, pages) = json_call(&app, Method::GET, "/api/pages", Some(&owner), None).await;
+    let titles: Vec<&str> = pages
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 2);
+    assert!(titles.contains(&"Owner secret plans") && titles.contains(&"Owner child"));
+    let (_, workspaces) = json_call(&app, Method::GET, "/api/workspaces", Some(&owner), None).await;
+    assert_eq!(workspaces.as_array().unwrap().len(), 1);
+
+    // The other account's only workspace is its last one, whatever the owner has.
+    let (status, _) = json_call(
+        &app,
+        Method::DELETE,
+        &format!("/api/workspaces/{mine}"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
