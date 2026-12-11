@@ -7,7 +7,7 @@
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED?logo=docker&logoColor=white)](https://ghcr.io/syahrularifuddin/note)
 [![Live](https://img.shields.io/badge/live-note.halosyahrul.com-1456F0?logo=googlechrome&logoColor=white)](https://note.halosyahrul.com)
 
-A self-hosted, single-user notebook that feels like Notion: a block-based editor
+A self-hosted, private notebook that feels like Notion: a block-based editor
 with slash commands, Markdown shortcuts, a block gutter, nested pages, search
 and a trash. It runs at **https://note.halosyahrul.com** on the same VPS as
 halosyahrul.com, behind that stack's Caddy.
@@ -48,8 +48,15 @@ note/
   typed. Failed saves retry with backoff and keep a localStorage draft, which is
   offered back on the next visit. Losing typed text is treated as the worst
   possible bug.
-- **Auth** is one password. The server refuses to start without
-  `NOTE_PASSWORD_HASH` (argon2id). Sessions are random tokens stored hashed in
+- **Auth** is one password for the owner. The server refuses to start without
+  `NOTE_PASSWORD_HASH` (argon2id). Google sign-in is optional on top: the
+  backend runs the OAuth code flow itself and admits any verified Google
+  account.
+- **Accounts** each have their own notebook: workspaces, pages, trash, search
+  and uploads are scoped to the signed-in user, and another account's page is
+  a plain `404`. The password opens the owner's notebook; every Google
+  account starts with an empty one of its own. There is no sharing between
+  accounts. Sessions are random tokens stored hashed in
   SQLite, sent as `HttpOnly`, `Secure`, `SameSite=Strict` cookies. Login attempts
   are rate limited and mutating requests check `Origin`.
 - **Search** uses FTS5 over the title and the derived plain text, with snippets
@@ -110,6 +117,7 @@ cookie flag because the stack is served over plain http on localhost.
 | `NOTE_DATA_DIR`      | backend        | Database + uploads directory (default `data`, `/data` in Docker) |
 | `NOTE_PORT` / `PORT` | backend        | API port (default `8080`)                                     |
 | `NOTE_COOKIE_SECURE` | backend        | `false` only for plain-http local runs (default `true`)        |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | backend | Optional Google sign-in (OAuth web client, shared with the expense app). Redirect URI: `<origin>/api/auth/google/callback` |
 | `NOTE_API_ORIGIN`    | frontend       | Local compose only: Bun proxies `/api/*` to this origin        |
 | `RUST_LOG`           | backend        | Log filter (default `note_backend=info`)                      |
 
@@ -226,12 +234,14 @@ a normal `tar`/`rsync` of `uploads/` is safe. Keep the backups off the VPS.
 
 ## API
 
-Every route except `/health` and `/api/auth/login` requires a valid session
-cookie.
+Every route except `/health`, `/api/auth/login`, `/api/auth/providers` and
+`/api/auth/google*` requires a valid session cookie.
 
 | Endpoint                           | Description                                        |
 | ---------------------------------- | -------------------------------------------------- |
 | `POST /api/auth/login`             | Password → session cookie (rate limited)           |
+| `GET /api/auth/providers`          | Which sign-in methods the login page offers        |
+| `GET /api/auth/google`             | Redirects to Google; `/callback` sets the session  |
 | `POST /api/auth/logout`            | Clears the session                                 |
 | `GET /api/auth/me`                 | `401` when not signed in                           |
 | `GET /api/pages`                   | Whole tree, no bodies, ordered by position         |
@@ -258,8 +268,10 @@ the start of a list item or heading behaves like Notion.
 
 ## Security notes
 
-Single-user by design; there is no sharing or multi-user access. The password
-hash lives only in the VPS environment file. Uploads are private to the session,
+Private by design: each account only reaches its own notebook, and nothing is
+shared between them. With Google sign-in on, any Google account can create a
+notebook; the OAuth consent screen's test-user list is the only gate. The password
+hash lives only in the VPS environment file. Uploads are private to their owner,
 images are type-checked by their bytes, SVGs are refused, and link schemes in
 documents are restricted server-side as well as in the editor. Markdown page
 text is stored as typed and sanitised at render time instead.

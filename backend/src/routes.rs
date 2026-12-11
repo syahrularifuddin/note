@@ -11,7 +11,8 @@ use crate::workspaces;
 use crate::AppState;
 
 pub fn router(state: AppState) -> Router {
-    // Everything except /health and /api/auth/login requires a session cookie.
+    // Everything except /health, login and the Google sign-in hops requires a
+    // session cookie.
     let protected = Router::new()
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
@@ -49,6 +50,9 @@ pub fn router(state: AppState) -> Router {
             "/api/auth/login",
             post(auth::login).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .route("/api/auth/providers", get(auth::providers))
+        .route("/api/auth/google", get(auth::google_start))
+        .route("/api/auth/google/callback", get(auth::google_callback))
         .merge(protected)
         .fallback(not_found)
         // Runs for every mutating request, including login.
