@@ -60,7 +60,8 @@ pub async fn create(
     }
 
     let now = db::now_ms();
-    sqlx::query("DELETE FROM secrets WHERE expires_at <= ?")
+    // Also sweeps a spent row whose delete in `reveal` did not run.
+    sqlx::query("DELETE FROM secrets WHERE expires_at <= ? OR attempts_left <= 0")
         .bind(now)
         .execute(&state.db)
         .await?;
@@ -83,9 +84,12 @@ pub async fn create(
 }
 
 /// Public, and a POST so link previews and prefetchers cannot burn the note.
-/// One statement deletes and returns the row, so two racing readers cannot
-/// both get it. A passphrase-protected note is only released for the right
-/// proof; each wrong one costs a try, and the last deletes the note.
+///
+/// One UPDATE checks the proof and spends the note: a match (or a note with
+/// no passphrase) drops `attempts_left` to 0 and returns the ciphertext, a
+/// wrong proof costs one try and returns none. Because it is a single
+/// statement, parallel requests can neither both read the note nor test more
+/// guesses than there are tries. Spent rows are then deleted.
 pub async fn reveal(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -94,41 +98,34 @@ pub async fn reveal(
     let proof = input
         .and_then(|Json(input)| input.auth)
         .map(|auth| auth::hash_token(&auth));
-    let now = db::now_ms();
-    let row: Option<(String,)> = sqlx::query_as(
-        "DELETE FROM secrets
-         WHERE id = ? AND expires_at > ? AND (auth_hash IS NULL OR auth_hash = ?)
-         RETURNING ciphertext",
+    let row: Option<(i64, Option<String>)> = sqlx::query_as(
+        "UPDATE secrets
+         SET attempts_left = CASE
+             WHEN auth_hash IS NULL OR auth_hash IS ?1 THEN 0
+             ELSE attempts_left - 1
+         END
+         WHERE id = ?2 AND expires_at > ?3 AND attempts_left > 0
+         RETURNING attempts_left,
+             CASE WHEN auth_hash IS NULL OR auth_hash IS ?1 THEN ciphertext END",
     )
-    .bind(&id)
-    .bind(now)
     .bind(&proof)
-    .fetch_optional(&state.db)
-    .await?;
-    if let Some((ciphertext,)) = row {
-        return Ok((
-            [(header::CACHE_CONTROL, "no-store")],
-            Json(json!({ "ciphertext": ciphertext })),
-        )
-            .into_response());
-    }
-
-    let wrong: Option<(i64,)> = sqlx::query_as(
-        "UPDATE secrets SET attempts_left = attempts_left - 1
-         WHERE id = ? AND expires_at > ? RETURNING attempts_left",
-    )
     .bind(&id)
-    .bind(now)
+    .bind(db::now_ms())
     .fetch_optional(&state.db)
     .await?;
-    let (attempts_left,) = wrong.ok_or(ApiError::NotFound)?;
+    let (attempts_left, ciphertext) = row.ok_or(ApiError::NotFound)?;
     if attempts_left <= 0 {
         sqlx::query("DELETE FROM secrets WHERE id = ?")
             .bind(&id)
             .execute(&state.db)
             .await?;
     }
-    Err(ApiError::WrongPassphrase {
-        attempts_left: attempts_left.max(0),
-    })
+    match ciphertext {
+        Some(ciphertext) => Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({ "ciphertext": ciphertext })),
+        )
+            .into_response()),
+        None => Err(ApiError::WrongPassphrase { attempts_left }),
+    }
 }

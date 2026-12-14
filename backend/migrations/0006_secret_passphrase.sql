@@ -4,3 +4,6 @@
 -- intercepts the link cannot download the ciphertext to guess offline.
 ALTER TABLE secrets ADD COLUMN auth_hash TEXT;
 ALTER TABLE secrets ADD COLUMN attempts_left INTEGER NOT NULL DEFAULT 5;
+
+-- Every create sweeps expired notes.
+CREATE INDEX idx_secrets_expires ON secrets (expires_at);

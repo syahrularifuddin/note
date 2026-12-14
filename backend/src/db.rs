@@ -17,8 +17,10 @@ pub async fn connect(path: &Path) -> anyhow::Result<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
-        // Revealed secrets are deleted; overwrite their pages instead of
-        // leaving the ciphertext in free space.
+        // Revealed secrets are deleted; zero their pages in the database file
+        // instead of leaving the ciphertext in free space. Best effort: a copy
+        // can stay in the WAL until the next checkpoint. It is ciphertext
+        // either way, and the key never reaches this server.
         .pragma("secure_delete", "on")
         .busy_timeout(Duration::from_secs(5));
 

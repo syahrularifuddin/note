@@ -1276,6 +1276,19 @@ async fn a_passphrase_secret_needs_its_proof_and_dies_after_five_wrong_tries() {
     assert_eq!(wrong["attempts_left"], 4);
     assert!(wrong.get("ciphertext").is_none());
 
+    // A body that is not valid JSON is a bad request, not a spent try.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(&reveal)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{not json"))
+        .unwrap();
+    let (status, _, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, wrong) = json_call(&app, Method::POST, &reveal, None, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong["attempts_left"], 3);
+
     let (status, right) = json_call(
         &app,
         Method::POST,
