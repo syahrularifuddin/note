@@ -60,7 +60,7 @@ pub async fn create(
     }
 
     let now = db::now_ms();
-    sweep(&state, now).await;
+    sweep(&state, now, None).await;
 
     let id = auth::new_token()?;
     let expires_at = now + input.ttl_secs * 1000;
@@ -79,15 +79,21 @@ pub async fn create(
     Ok(Json(json!({ "id": id, "expires_at": expires_at })))
 }
 
-/// Deletes spent and expired notes. Best effort: such rows are already
-/// unreadable, so a failure here must not fail the request, least of all a
-/// reveal that has just spent its note. The next call sweeps again.
-async fn sweep(state: &AppState, now: i64) {
-    let swept = sqlx::query("DELETE FROM secrets WHERE expires_at <= ? OR attempts_left <= 0")
+/// Deletes expired notes, and the note `spent` if a reveal has used it up.
+/// Both deletes are index lookups (expires_at, primary key). Best effort:
+/// such rows are already unreadable, so a failure here must not fail the
+/// request, least of all a reveal that has just spent its note. A spent row
+/// that survives is removed when it expires.
+async fn sweep(state: &AppState, now: i64, spent: Option<&str>) {
+    let expired = sqlx::query("DELETE FROM secrets WHERE expires_at <= ?")
         .bind(now)
         .execute(&state.db)
         .await;
-    if let Err(err) = swept {
+    let spent = sqlx::query("DELETE FROM secrets WHERE id = ? AND attempts_left <= 0")
+        .bind(spent)
+        .execute(&state.db)
+        .await;
+    if let Err(err) = expired.and(spent) {
         tracing::warn!("could not sweep secrets: {err}");
     }
 }
@@ -123,7 +129,7 @@ pub async fn reveal(
     .bind(now)
     .fetch_optional(&state.db)
     .await?;
-    sweep(&state, now).await;
+    sweep(&state, now, Some(&id)).await;
     let (attempts_left, ciphertext) = row.ok_or(ApiError::NotFound)?;
     match ciphertext {
         Some(ciphertext) => Ok((
