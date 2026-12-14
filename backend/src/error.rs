@@ -1,4 +1,4 @@
-use axum::http::{header::RETRY_AFTER, HeaderValue, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
@@ -12,7 +12,6 @@ pub enum ApiError {
     Conflict { current_version: i64 },
     PayloadTooLarge,
     UnsupportedMediaType(String),
-    TooManyRequests(u64),
     Internal(anyhow::Error),
 }
 
@@ -83,20 +82,6 @@ impl IntoResponse for ApiError {
                 Json(json!({ "error": "unsupported_media_type", "message": message })),
             )
                 .into_response(),
-            Self::TooManyRequests(secs) => {
-                let mut response = (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Json(json!({
-                        "error": "too_many_requests",
-                        "message": "Too many attempts. Try again later.",
-                    })),
-                )
-                    .into_response();
-                if let Ok(value) = HeaderValue::from_str(&secs.to_string()) {
-                    response.headers_mut().insert(RETRY_AFTER, value);
-                }
-                response
-            }
             Self::Internal(err) => {
                 let _ = err;
                 (

@@ -1,7 +1,7 @@
 # Local production containers, built from source (not the GHCR images).
 # For real development run `cargo run` in backend/ and `bun run dev` in frontend/.
 #
-#   export NOTE_PASSWORD_HASH="$(cd backend && cargo run --quiet -- hash-password)"
+#   export GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 #   docker compose up --build
 #   open http://localhost:3000
 #
@@ -16,7 +16,8 @@ services:
     environment:
       NOTE_DATA_DIR: /data
       NOTE_COOKIE_SECURE: "false"
-      NOTE_PASSWORD_HASH: ${NOTE_PASSWORD_HASH:?set NOTE_PASSWORD_HASH (see README quickstart)}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID (see README quickstart)}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET (see README quickstart)}
     ports:
       - "8080:8080"
     volumes:

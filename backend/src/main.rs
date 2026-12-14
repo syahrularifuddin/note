@@ -1,21 +1,12 @@
-use std::io::{BufRead, IsTerminal, Write};
-
 use anyhow::Context;
 use note_backend::config::Config;
-use note_backend::{app, build_state, hash_password};
+use note_backend::{app, build_state};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    match std::env::args().nth(1).as_deref() {
-        Some("hash-password") => {
-            hash_password_cli()?;
-            return Ok(());
-        }
-        Some("backup") => {
-            backup_cli().await?;
-            return Ok(());
-        }
-        _ => {}
+    if std::env::args().nth(1).as_deref() == Some("backup") {
+        backup_cli().await?;
+        return Ok(());
     }
 
     tracing_subscriber::fmt()
@@ -35,23 +26,6 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
-    Ok(())
-}
-
-fn hash_password_cli() -> anyhow::Result<()> {
-    let stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        eprint!("Password: ");
-        std::io::stderr().flush().ok();
-    }
-    let mut line = String::new();
-    stdin.lock().read_line(&mut line)?;
-    // Keep spaces that are part of the password; drop only the line ending.
-    let password = line.trim_end_matches(['\r', '\n']);
-    if password.is_empty() {
-        anyhow::bail!("empty password; nothing hashed");
-    }
-    println!("{}", hash_password(password)?);
     Ok(())
 }
 

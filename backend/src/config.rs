@@ -2,7 +2,6 @@ use std::env;
 use std::path::PathBuf;
 
 use anyhow::bail;
-use argon2::password_hash::PasswordHash;
 
 /// Google sign-in. Any Google account may sign in; each gets its own notebook.
 #[derive(Debug, Clone)]
@@ -13,36 +12,21 @@ pub struct GoogleConfig {
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// argon2id PHC string from `note-backend hash-password`.
-    pub password_hash: String,
     pub database_path: PathBuf,
     pub uploads_dir: PathBuf,
     pub port: u16,
     /// Off only for plain-http local runs; on in production.
     pub cookie_secure: bool,
     pub session_ttl_secs: i64,
-    /// None hides Google sign-in; the password keeps working either way.
-    pub google: Option<GoogleConfig>,
+    /// The only way in.
+    pub google: GoogleConfig,
 }
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         // Real environment variables win; .env (mounted at /app/.env in Docker)
-        // only fills the gaps. dotenvy reads the file literally, so the `$` in an
-        // argon2 hash survives.
+        // only fills the gaps.
         dotenvy::dotenv().ok();
-
-        let password_hash = env::var("NOTE_PASSWORD_HASH").unwrap_or_default();
-        let password_hash = password_hash.trim().to_string();
-        if password_hash.is_empty() {
-            bail!(
-                "NOTE_PASSWORD_HASH is not set. Refusing to start without a login \
-                 (generate one with `note-backend hash-password`)."
-            );
-        }
-        PasswordHash::new(&password_hash).map_err(|err| {
-            anyhow::anyhow!("NOTE_PASSWORD_HASH is not a valid argon2 PHC hash: {err}")
-        })?;
 
         let data_dir = PathBuf::from(env::var("NOTE_DATA_DIR").unwrap_or_else(|_| "data".into()));
         let database_path = data_dir.join("note.db");
@@ -60,22 +44,18 @@ impl Config {
         };
 
         let var = |key: &str| env::var(key).unwrap_or_default().trim().to_string();
-        let client_id = var("GOOGLE_CLIENT_ID");
-        let google = if client_id.is_empty() {
-            None
-        } else {
-            let client_secret = var("GOOGLE_CLIENT_SECRET");
-            if client_secret.is_empty() {
-                bail!("GOOGLE_CLIENT_ID is set, so GOOGLE_CLIENT_SECRET is required too.");
-            }
-            Some(GoogleConfig {
-                client_id,
-                client_secret,
-            })
+        let google = GoogleConfig {
+            client_id: var("GOOGLE_CLIENT_ID"),
+            client_secret: var("GOOGLE_CLIENT_SECRET"),
         };
+        if google.client_id.is_empty() || google.client_secret.is_empty() {
+            bail!(
+                "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set. Refusing to start \
+                 without a login: Google sign-in is the only one."
+            );
+        }
 
         Ok(Self {
-            password_hash,
             database_path,
             uploads_dir,
             port,

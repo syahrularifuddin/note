@@ -9,11 +9,9 @@
 # name on every network it joins, so a plain `web` here would answer for another
 # stack's `web` on the shared `edge` network and hijack that site.
 #
-# The password hash lives in .env in the deploy dir on the VPS (never in git) and is
-# mounted as a file instead of passed via `environment:` / `env_file:`, because an
-# argon2 hash is full of `$` and compose would try to interpolate it. The backend
-# reads it with its dotenv loader. The file is mounted read-only: the app never
-# writes it.
+# The Google client secret lives in .env in the deploy dir on the VPS (never in
+# git). The file is mounted read-only and the backend reads it with its dotenv
+# loader, so compose never interpolates the values.
 services:
   note-api:
     image: ghcr.io/syahrularifuddin/note/backend:latest

@@ -30,15 +30,15 @@ jobs:
       deploy_dir: /opt/note
       images: >-
         [{"name":"backend","context":"backend"},{"name":"frontend","context":"frontend"}]
-      # The password hash is a required secret: never start open. note-api
+      # Google sign-in is the only login, so its client is required. note-api
       # (uid/gid 65534) reads .env and writes data/ through bind mounts.
       before_pull: |
         if [ ! -f .env ]; then
           echo "ERROR: $DEPLOY_DIR/.env is missing. Create it from deploy/.env.example first." >&2
           exit 1
         fi
-        if ! sudo grep -Eq '^NOTE_PASSWORD_HASH=..+' .env; then
-          echo "ERROR: NOTE_PASSWORD_HASH is empty in $DEPLOY_DIR/.env." >&2
+        if ! sudo grep -Eq '^GOOGLE_CLIENT_ID=..+' .env || ! sudo grep -Eq '^GOOGLE_CLIENT_SECRET=..+' .env; then
+          echo "ERROR: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are empty in $DEPLOY_DIR/.env." >&2
           exit 1
         fi
         sudo chown "$(id -un):65534" .env
