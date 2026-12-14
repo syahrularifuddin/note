@@ -319,14 +319,14 @@ pub async fn check_origin(
     Ok(next.run(request).await)
 }
 
-fn new_token() -> ApiResult<String> {
+pub(crate) fn new_token() -> ApiResult<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes)
         .map_err(|err| ApiError::internal(anyhow::anyhow!("random source: {err}")))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn hash_token(token: &str) -> String {
+pub(crate) fn hash_token(token: &str) -> String {
     let digest = Sha256::digest(token.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)
 }

@@ -7,9 +7,15 @@ use serde_json::json;
 pub enum ApiError {
     Unauthorized,
     Forbidden,
+    /// A reveal of a passphrase-protected secret presented the wrong proof.
+    WrongPassphrase {
+        attempts_left: i64,
+    },
     NotFound,
     BadRequest(String),
-    Conflict { current_version: i64 },
+    Conflict {
+        current_version: i64,
+    },
     PayloadTooLarge,
     UnsupportedMediaType(String),
     Internal(anyhow::Error),
@@ -46,6 +52,15 @@ impl IntoResponse for ApiError {
             Self::Forbidden => (
                 StatusCode::FORBIDDEN,
                 Json(json!({ "error": "forbidden", "message": "This request is not allowed." })),
+            )
+                .into_response(),
+            Self::WrongPassphrase { attempts_left } => (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "wrong_passphrase",
+                    "message": "Wrong passphrase.",
+                    "attempts_left": attempts_left,
+                })),
             )
                 .into_response(),
             Self::NotFound => (

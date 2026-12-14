@@ -7,6 +7,7 @@ pub mod pages;
 pub mod position;
 mod routes;
 pub mod search;
+pub mod secrets;
 pub mod uploads;
 pub mod workspaces;
 

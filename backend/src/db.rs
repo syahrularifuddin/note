@@ -17,6 +17,9 @@ pub async fn connect(path: &Path) -> anyhow::Result<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
+        // Revealed secrets are deleted; overwrite their pages instead of
+        // leaving the ciphertext in free space.
+        .pragma("secure_delete", "on")
         .busy_timeout(Duration::from_secs(5));
 
     let pool = SqlitePoolOptions::new()
