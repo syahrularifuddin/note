@@ -6,6 +6,7 @@ use crate::auth;
 use crate::error::ApiError;
 use crate::pages;
 use crate::search;
+use crate::secrets;
 use crate::uploads;
 use crate::workspaces;
 use crate::AppState;
@@ -39,6 +40,7 @@ pub fn router(state: AppState) -> Router {
             post(uploads::upload).layer(DefaultBodyLimit::max(uploads::body_limit())),
         )
         .route("/api/uploads/{id}", get(uploads::file))
+        .route("/api/secrets", post(secrets::create))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,
@@ -48,6 +50,8 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/api/auth/google", get(auth::google_start))
         .route("/api/auth/google/callback", get(auth::google_callback))
+        // Recipients of a secret link have no account.
+        .route("/api/secrets/{id}/reveal", post(secrets::reveal))
         .merge(protected)
         .fallback(not_found)
         // Runs for every mutating request.

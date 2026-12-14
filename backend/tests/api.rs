@@ -1175,3 +1175,147 @@ async fn each_account_only_reaches_its_own_notebook() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_secret_is_revealed_once_without_a_session_then_gone() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    // 12-byte IV + 16-byte tag + 1 byte, base64url without padding.
+    let ciphertext = "A".repeat(39);
+    let body = json!({ "ciphertext": ciphertext, "ttl_secs": 3600 });
+
+    let (status, _) = json_call(&app, Method::POST, "/api/secrets", None, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    for bad in [
+        json!({ "ciphertext": ciphertext, "ttl_secs": 1 }),
+        json!({ "ciphertext": ciphertext, "ttl_secs": 8 * 24 * 3600 }),
+        json!({ "ciphertext": "not base64!", "ttl_secs": 3600 }),
+        json!({ "ciphertext": "AAAA", "ttl_secs": 3600 }),
+        json!({ "ciphertext": "A".repeat(64 * 1024 + 4), "ttl_secs": 3600 }),
+    ] {
+        let (status, _) =
+            json_call(&app, Method::POST, "/api/secrets", Some(&cookie), Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    let (status, created) = json_call(
+        &app,
+        Method::POST,
+        "/api/secrets",
+        Some(&cookie),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let reveal = format!("/api/secrets/{}/reveal", created["id"].as_str().unwrap());
+
+    // A link preview's GET must not burn the note.
+    let (status, _) = json_call(&app, Method::GET, &reveal, None, None).await;
+    assert_ne!(status, StatusCode::OK);
+
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(&reveal)
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, bytes) = send(&app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    let revealed: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(revealed["ciphertext"], ciphertext);
+
+    let (status, _) = json_call(&app, Method::POST, &reveal, None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // An expired note is as gone as a revealed one.
+    let (_, expired) = json_call(
+        &app,
+        Method::POST,
+        "/api/secrets",
+        Some(&cookie),
+        Some(body),
+    )
+    .await;
+    sqlx::query("UPDATE secrets SET expires_at = 1")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let reveal = format!("/api/secrets/{}/reveal", expired["id"].as_str().unwrap());
+    let (status, _) = json_call(&app, Method::POST, &reveal, None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_passphrase_secret_needs_its_proof_and_dies_after_five_wrong_tries() {
+    let app = setup().await;
+    let cookie = login_ok(&app).await;
+    // 32 bytes, base64url: the last character carries only 4 bits.
+    let proof = format!("{}A", "B".repeat(42));
+    let body = json!({ "ciphertext": "A".repeat(39), "ttl_secs": 3600, "auth": proof });
+    let create = |body: Value| {
+        json_call(
+            &app,
+            Method::POST,
+            "/api/secrets",
+            Some(&cookie),
+            Some(body),
+        )
+    };
+
+    let (status, _) =
+        create(json!({ "ciphertext": "A".repeat(39), "ttl_secs": 3600, "auth": "short" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Wrong or missing proofs cost a try each and never release the note.
+    let (_, created) = create(body.clone()).await;
+    let reveal = format!("/api/secrets/{}/reveal", created["id"].as_str().unwrap());
+    let (status, wrong) = json_call(&app, Method::POST, &reveal, None, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong["error"], "wrong_passphrase");
+    assert_eq!(wrong["attempts_left"], 4);
+    assert!(wrong.get("ciphertext").is_none());
+
+    // A body that is not valid JSON is a bad request, not a spent try.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(&reveal)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{not json"))
+        .unwrap();
+    let (status, _, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, wrong) = json_call(&app, Method::POST, &reveal, None, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong["attempts_left"], 3);
+
+    let (status, right) = json_call(
+        &app,
+        Method::POST,
+        &reveal,
+        None,
+        Some(json!({ "auth": proof })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{right}");
+    assert_eq!(right["ciphertext"], "A".repeat(39));
+
+    // The fifth wrong try deletes it: the right proof is then too late.
+    let (_, created) = create(body).await;
+    let reveal = format!("/api/secrets/{}/reveal", created["id"].as_str().unwrap());
+    for left in (0..5).rev() {
+        let guess = json!({ "auth": format!("{}A", "C".repeat(42)) });
+        let (status, wrong) = json_call(&app, Method::POST, &reveal, None, Some(guess)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(wrong["attempts_left"], left);
+    }
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        &reveal,
+        None,
+        Some(json!({ "auth": proof })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
