@@ -12,6 +12,8 @@
 	let locked = $state(false);
 	let passphrase = $state('');
 	let wrong = $state<string | null>(null);
+	// A failure that did not use the note up: the form stays for another try.
+	let retry = $state<string | null>(null);
 	let ready = $state(false);
 	let busy = $state(false);
 	let secret = $state<string | null>(null);
@@ -29,6 +31,7 @@
 		event.preventDefault();
 		busy = true;
 		wrong = null;
+		retry = null;
 		try {
 			const { aes, auth } = await derive(key, locked ? passphrase : '');
 			const { ciphertext } = await api.revealSecret(page.params.id ?? '', auth);
@@ -36,21 +39,25 @@
 			// Keep the key out of the address bar and history once it is used.
 			history.replaceState(history.state, '', location.pathname);
 		} catch (err) {
-			if (err instanceof ApiError && err.code === 'wrong_passphrase') {
-				const left = Number(err.body?.attempts_left ?? 0);
-				if (left > 0) {
+			if (!(err instanceof ApiError)) {
+				// The note was fetched, so it is spent, but the key does not open it.
+				error = 'This secret could not be decrypted. Ask the sender for a new link.';
+			} else if (err.code === 'wrong_passphrase') {
+				const left = err.body?.attempts_left;
+				if (left === 0) {
+					error =
+						'Too many wrong passphrases. The secret was deleted. Ask the sender for a new link.';
+				} else if (typeof left === 'number') {
 					wrong = `Wrong passphrase. ${left} ${left === 1 ? 'try' : 'tries'} left, then the secret is deleted.`;
-					return;
+				} else {
+					wrong = 'Wrong passphrase.';
 				}
-				error = 'Too many wrong passphrases. The secret was deleted. Ask the sender for a new link.';
-				return;
+			} else if (err.status === 404) {
+				error = 'This secret was already opened or has expired. Ask the sender for a new link.';
+			} else {
+				// Offline or a server error: nothing was revealed.
+				retry = 'Could not reach the server. Nothing was revealed: try again.';
 			}
-			error =
-				err instanceof ApiError && err.status === 404
-					? 'This secret was already opened or has expired. Ask the sender for a new link.'
-					: err instanceof ApiError
-						? err.message
-						: 'This secret could not be decrypted. Ask the sender for a new link.';
 		} finally {
 			busy = false;
 		}
@@ -144,6 +151,9 @@
 					>
 						{wrong ?? 'The sender gave it to you separately from this link.'}
 					</p>
+				{/if}
+				{#if retry}
+					<p class="mb-4 text-[13px] leading-relaxed text-rose" role="alert">{retry}</p>
 				{/if}
 				<button
 					type="submit"
