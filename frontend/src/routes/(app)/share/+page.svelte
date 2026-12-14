@@ -32,7 +32,7 @@
 				return;
 			}
 			const { payload, key, auth } = sealed;
-			let stored: { id: string; expires_at: number };
+			let stored: Awaited<ReturnType<typeof api.createSecret>>;
 			try {
 				stored = await api.createSecret(payload, ttl, auth);
 			} catch (err) {
@@ -70,6 +70,8 @@
 		}
 	}
 
+	// The API's expires_at is Unix milliseconds (db::now_ms plus the TTL), so
+	// it goes straight into Date.
 	const when = (ms: number) =>
 		new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 </script>
