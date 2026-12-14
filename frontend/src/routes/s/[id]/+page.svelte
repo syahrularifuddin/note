@@ -34,16 +34,29 @@
 		retry = null;
 		try {
 			const { aes, auth } = await derive(key, locked ? passphrase : '');
-			const { ciphertext } = await api.revealSecret(page.params.id ?? '', auth);
-			secret = await decrypt(ciphertext, aes);
-			// Keep the key out of the address bar and history once it is used.
-			history.replaceState(history.state, '', location.pathname);
-		} catch (err) {
-			if (!(err instanceof ApiError)) {
+			const ciphertext = await fetchCiphertext(auth);
+			if (ciphertext === null) return;
+			try {
+				secret = await decrypt(ciphertext, aes);
+			} catch {
 				// The note was fetched, so it is spent, but the key does not open it.
 				error = 'This secret could not be decrypted. Ask the sender for a new link.';
-			} else if (err.code === 'wrong_passphrase') {
-				const left = err.body?.attempts_left;
+				return;
+			}
+			// Keep the key out of the address bar and history once it is used.
+			history.replaceState(history.state, '', location.pathname);
+		} finally {
+			busy = false;
+		}
+	}
+
+	/** The note's ciphertext, or null after reporting why it was not released. */
+	async function fetchCiphertext(auth: string | undefined): Promise<string | null> {
+		try {
+			return (await api.revealSecret(page.params.id ?? '', auth)).ciphertext;
+		} catch (err) {
+			const left = err instanceof ApiError ? err.body?.attempts_left : undefined;
+			if (err instanceof ApiError && err.code === 'wrong_passphrase') {
 				if (left === 0) {
 					error =
 						'Too many wrong passphrases. The secret was deleted. Ask the sender for a new link.';
@@ -52,14 +65,13 @@
 				} else {
 					wrong = 'Wrong passphrase.';
 				}
-			} else if (err.status === 404) {
+			} else if (err instanceof ApiError && err.status === 404) {
 				error = 'This secret was already opened or has expired. Ask the sender for a new link.';
 			} else {
-				// Offline or a server error: nothing was revealed.
+				// Offline or a server error: nothing was revealed, so keep the form.
 				retry = 'Could not reach the server. Nothing was revealed: try again.';
 			}
-		} finally {
-			busy = false;
+			return null;
 		}
 	}
 
@@ -68,6 +80,7 @@
 		try {
 			await navigator.clipboard.writeText(secret);
 			copied = true;
+			setTimeout(() => (copied = false), 2000);
 		} catch {
 			toast('Could not copy. Select the text and copy it by hand.', 'error');
 		}
