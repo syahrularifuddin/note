@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { api, ApiError } from '$lib/api';
 	import Icon from '$lib/components/Icon.svelte';
@@ -20,10 +19,20 @@
 	let error = $state<string | null>(null);
 	let copied = $state(false);
 
-	onMount(() => {
+	// Runs per link, not per mount: SvelteKit keeps this component when only
+	// the id changes, and one link's key must never meet another link's note.
+	$effect(() => {
+		void page.params.id;
 		const fragment = location.hash.slice(1);
-		locked = fragment.startsWith('p.');
-		key = locked ? fragment.slice(2) : fragment;
+		const hasPassphrase = fragment.startsWith('p.');
+		locked = hasPassphrase;
+		key = hasPassphrase ? fragment.slice(2) : fragment;
+		passphrase = '';
+		secret = null;
+		error = null;
+		wrong = null;
+		retry = null;
+		copied = false;
 		ready = true;
 	});
 
@@ -33,18 +42,24 @@
 		wrong = null;
 		retry = null;
 		try {
-			const { aes, auth } = await derive(key, locked ? passphrase : '');
-			const ciphertext = await fetchCiphertext(auth);
-			if (ciphertext === null) return;
+			let derived: Awaited<ReturnType<typeof derive>>;
 			try {
-				secret = await decrypt(ciphertext, aes);
+				derived = await derive(key, locked ? passphrase : '');
 			} catch {
-				// The note was fetched, so it is spent, but the key does not open it.
-				error = 'This secret could not be decrypted. Ask the sender for a new link.';
+				// No request was made, so the note is untouched.
+				retry =
+					'This browser could not prepare the key. Open the link over HTTPS in an up-to-date browser.';
 				return;
 			}
-			// Keep the key out of the address bar and history once it is used.
+			const ciphertext = await fetchCiphertext(derived.auth);
+			if (ciphertext === null) return;
+			// The note is spent now: keep its key out of the address bar and history.
 			history.replaceState(history.state, '', location.pathname);
+			try {
+				secret = await decrypt(ciphertext, derived.aes);
+			} catch {
+				error = 'This secret could not be decrypted. Ask the sender for a new link.';
+			}
 		} finally {
 			busy = false;
 		}
