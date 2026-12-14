@@ -3,25 +3,14 @@
 	<head>
 		<meta charset="utf-8" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<!-- Secret links carry their key in the URL; never leak any of it. -->
+		<meta name="referrer" content="no-referrer" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="theme-color" content="#1456F0" media="(prefers-color-scheme: light)" />
 		<meta name="theme-color" content="#16181C" media="(prefers-color-scheme: dark)" />
-		<script>
-			// Set the theme before the first paint so there is no flash. A stored
-			// choice wins; otherwise follow the OS, but still pin data-theme so
-			// daisyUI does not have to re-resolve the theme later.
-			(function () {
-				try {
-					var choice = localStorage.getItem('note-theme') || 'system';
-					var dark =
-						choice === 'dark' ||
-						(choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-					document.documentElement.setAttribute('data-theme', dark ? 'halo-dark' : 'halo-light');
-				} catch (e) {
-					document.documentElement.setAttribute('data-theme', 'halo-light');
-				}
-			})();
-		</script>
+		<!-- Sets the theme before the first paint. A file, not inline: the CSP
+		     only runs scripts served from this origin. -->
+		<script src="/theme.js"></script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
