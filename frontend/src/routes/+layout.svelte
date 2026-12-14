@@ -11,9 +11,12 @@
 
 	let { children }: { children: Snippet } = $props();
 
+	// Secret links (/s/<id>) are opened by people without an account.
+	const isPublic = () => page.url.pathname === '/login' || page.url.pathname.startsWith('/s/');
+
 	setUnauthorizedHandler(() => {
 		session.set(false);
-		if (page.url.pathname !== '/login') {
+		if (!isPublic()) {
 			void goto(`/login?next=${encodeURIComponent(page.url.pathname)}`, { replaceState: true });
 		}
 	});
@@ -26,7 +29,7 @@
 	$effect(() => {
 		if (!session.checked) return;
 		const onLogin = page.url.pathname === '/login';
-		if (!session.authenticated && !onLogin) {
+		if (!session.authenticated && !isPublic()) {
 			void goto(`/login?next=${encodeURIComponent(page.url.pathname)}`, { replaceState: true });
 		} else if (session.authenticated) {
 			// The login page parks the deep link here across the Google round trip.
