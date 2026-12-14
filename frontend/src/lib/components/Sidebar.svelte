@@ -530,6 +530,15 @@
 			<Icon name="upload" size={15} />
 		</button>
 		<a
+			href="/share"
+			class="focus-ring grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-base-300"
+			aria-label="Share a secret"
+			title="Share a one-time secret"
+			onclick={() => chrome.setMobileSidebar(false)}
+		>
+			<Icon name="link" size={15} />
+		</a>
+		<a
 			href="/guide/markdown"
 			class="focus-ring grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-base-300"
 			aria-label="Markdown guide"
