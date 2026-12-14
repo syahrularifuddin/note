@@ -51,6 +51,11 @@ note/
 - **Auth** is Google sign-in only. The backend runs the OAuth code flow itself
   and admits any verified Google account; it refuses to start without
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+  Upgrading an instance that used the old password login: its notes belong to
+  the built-in `owner` user, which nobody can sign in as any more. Sign in with
+  Google once, then hand them over with
+  `sqlite3 note.db "UPDATE workspaces SET user_id = u.id FROM users u WHERE workspaces.user_id = 'owner' AND u.email = 'you@gmail.com'"`
+  (and the same `UPDATE` for `uploads`).
 - **Accounts** each have their own notebook: workspaces, pages, trash, search
   and uploads are scoped to the signed-in user, and another account's page is
   a plain `404`. A new account starts with an empty notebook. There is no

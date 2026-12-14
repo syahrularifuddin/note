@@ -5,6 +5,15 @@
 	// Set by the backend when Google sign-in fails.
 	const error =
 		page.url.searchParams.get('error') === 'google' ? 'Google sign-in failed. Try again.' : null;
+
+	// The Google round trip lands on "/", so park the deep link for the layout.
+	function keepNext() {
+		const next = page.url.searchParams.get('next');
+		// Only same-site paths; never a protocol-relative URL like //evil.example.
+		if (next && next.startsWith('/') && !next.startsWith('//')) {
+			sessionStorage.setItem('note:next', next);
+		}
+	}
 </script>
 
 <svelte:head><title>Sign in · note</title></svelte:head>
@@ -38,6 +47,7 @@
 		<a
 			href="/api/auth/google"
 			data-sveltekit-reload
+			onclick={keepNext}
 			class="google-button mt-8"
 			data-testid="login-google"
 		>
