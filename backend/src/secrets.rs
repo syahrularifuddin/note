@@ -60,11 +60,7 @@ pub async fn create(
     }
 
     let now = db::now_ms();
-    // Also sweeps a spent row whose delete in `reveal` did not run.
-    sqlx::query("DELETE FROM secrets WHERE expires_at <= ? OR attempts_left <= 0")
-        .bind(now)
-        .execute(&state.db)
-        .await?;
+    sweep(&state, now).await;
 
     let id = auth::new_token()?;
     let expires_at = now + input.ttl_secs * 1000;
@@ -83,13 +79,26 @@ pub async fn create(
     Ok(Json(json!({ "id": id, "expires_at": expires_at })))
 }
 
+/// Deletes spent and expired notes. Best effort: such rows are already
+/// unreadable, so a failure here must not fail the request, least of all a
+/// reveal that has just spent its note. The next call sweeps again.
+async fn sweep(state: &AppState, now: i64) {
+    let swept = sqlx::query("DELETE FROM secrets WHERE expires_at <= ? OR attempts_left <= 0")
+        .bind(now)
+        .execute(&state.db)
+        .await;
+    if let Err(err) = swept {
+        tracing::warn!("could not sweep secrets: {err}");
+    }
+}
+
 /// Public, and a POST so link previews and prefetchers cannot burn the note.
 ///
 /// One UPDATE checks the proof and spends the note: a match (or a note with
 /// no passphrase) drops `attempts_left` to 0 and returns the ciphertext, a
 /// wrong proof costs one try and returns none. Because it is a single
 /// statement, parallel requests can neither both read the note nor test more
-/// guesses than there are tries. Spent rows are then deleted.
+/// guesses than there are tries. Spent rows are then swept.
 pub async fn reveal(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -98,6 +107,7 @@ pub async fn reveal(
     let proof = input
         .and_then(|Json(input)| input.auth)
         .map(|auth| auth::hash_token(&auth));
+    let now = db::now_ms();
     let row: Option<(i64, Option<String>)> = sqlx::query_as(
         "UPDATE secrets
          SET attempts_left = CASE
@@ -110,16 +120,11 @@ pub async fn reveal(
     )
     .bind(&proof)
     .bind(&id)
-    .bind(db::now_ms())
+    .bind(now)
     .fetch_optional(&state.db)
     .await?;
+    sweep(&state, now).await;
     let (attempts_left, ciphertext) = row.ok_or(ApiError::NotFound)?;
-    if attempts_left <= 0 {
-        sqlx::query("DELETE FROM secrets WHERE id = ?")
-            .bind(&id)
-            .execute(&state.db)
-            .await?;
-    }
     match ciphertext {
         Some(ciphertext) => Ok((
             [(header::CACHE_CONTROL, "no-store")],
