@@ -25,7 +25,12 @@ async function proxyApi(request, url) {
 }
 
 function headersFor(pathname) {
-	const headers = { 'x-content-type-options': 'nosniff' };
+	// The page's own <meta> policy cannot forbid framing; these do.
+	const headers = {
+		'x-content-type-options': 'nosniff',
+		'content-security-policy': "frame-ancestors 'none'",
+		'x-frame-options': 'DENY'
+	};
 	if (pathname.startsWith('/_app/immutable/') || pathname.startsWith('/fonts/')) {
 		headers['cache-control'] = 'public, max-age=31536000, immutable';
 	} else {
@@ -76,9 +81,7 @@ const server = Bun.serve({
 		if (!last.includes('.')) {
 			const index = Bun.file(join(root, 'index.html'));
 			if (await index.exists()) {
-				return new Response(index, {
-					headers: { 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }
-				});
+				return new Response(index, { headers: headersFor(pathname) });
 			}
 		}
 		return new Response('Not Found', { status: 404 });

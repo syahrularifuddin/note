@@ -153,6 +153,18 @@ export const api = {
 			`/api/search?q=${encodeURIComponent(query)}&workspace=${encodeURIComponent(workspace)}`
 		);
 	},
+	createSecret(ciphertext: string, ttl_secs: number, auth?: string) {
+		return request<{ id: string; expires_at: number }>('/api/secrets', {
+			method: 'POST',
+			body: JSON.stringify({ ciphertext, ttl_secs, auth })
+		});
+	},
+	revealSecret(id: string, auth?: string) {
+		return request<{ ciphertext: string }>(`/api/secrets/${encodeURIComponent(id)}/reveal`, {
+			method: 'POST',
+			body: JSON.stringify({ auth })
+		});
+	},
 	async upload(file: File) {
 		const form = new FormData();
 		form.append('file', file);
