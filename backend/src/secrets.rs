@@ -60,7 +60,11 @@ pub async fn create(
     }
 
     let now = db::now_ms();
-    sweep(&state, now, None).await;
+    // Expired notes are already unreadable; this only reclaims their rows.
+    sqlx::query("DELETE FROM secrets WHERE expires_at <= ?")
+        .bind(now)
+        .execute(&state.db)
+        .await?;
 
     let id = auth::new_token()?;
     let expires_at = now + input.ttl_secs * 1000;
@@ -79,32 +83,13 @@ pub async fn create(
     Ok(Json(json!({ "id": id, "expires_at": expires_at })))
 }
 
-/// Deletes expired notes, and the note `spent` if a reveal has used it up.
-/// Both deletes are index lookups (expires_at, primary key). Best effort:
-/// such rows are already unreadable, so a failure here must not fail the
-/// request, least of all a reveal that has just spent its note. A spent row
-/// that survives is removed when it expires.
-async fn sweep(state: &AppState, now: i64, spent: Option<&str>) {
-    let expired = sqlx::query("DELETE FROM secrets WHERE expires_at <= ?")
-        .bind(now)
-        .execute(&state.db)
-        .await;
-    let spent = sqlx::query("DELETE FROM secrets WHERE id = ? AND attempts_left <= 0")
-        .bind(spent)
-        .execute(&state.db)
-        .await;
-    if let Err(err) = expired.and(spent) {
-        tracing::warn!("could not sweep secrets: {err}");
-    }
-}
-
 /// Public, and a POST so link previews and prefetchers cannot burn the note.
 ///
 /// One UPDATE checks the proof and spends the note: a match (or a note with
 /// no passphrase) drops `attempts_left` to 0 and returns the ciphertext, a
 /// wrong proof costs one try and returns none. Because it is a single
 /// statement, parallel requests can neither both read the note nor test more
-/// guesses than there are tries. Spent rows are then swept.
+/// guesses than there are tries. A spent row is then deleted.
 pub async fn reveal(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -114,6 +99,15 @@ pub async fn reveal(
         .and_then(|Json(input)| input.auth)
         .map(|auth| auth::hash_token(&auth));
     let now = db::now_ms();
+    // This route is public: an unknown id must cost a read, never SQLite's
+    // single write lock.
+    let known: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM secrets WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await?;
+    if known.is_none() {
+        return Err(ApiError::NotFound);
+    }
     let row: Option<(i64, Option<String>)> = sqlx::query_as(
         "UPDATE secrets
          SET attempts_left = CASE
@@ -129,8 +123,19 @@ pub async fn reveal(
     .bind(now)
     .fetch_optional(&state.db)
     .await?;
-    sweep(&state, now, Some(&id)).await;
     let (attempts_left, ciphertext) = row.ok_or(ApiError::NotFound)?;
+    if attempts_left <= 0 {
+        // Best effort: the spent row is already unreadable, so a failed
+        // delete must not turn a successful reveal into an error. The sweep
+        // in `create` removes it once it expires.
+        let deleted = sqlx::query("DELETE FROM secrets WHERE id = ?")
+            .bind(&id)
+            .execute(&state.db)
+            .await;
+        if let Err(err) = deleted {
+            tracing::warn!("could not delete a spent secret: {err}");
+        }
+    }
     match ciphertext {
         Some(ciphertext) => Ok((
             [(header::CACHE_CONTROL, "no-store")],
