@@ -20,10 +20,11 @@
 	let copied = $state(false);
 
 	// Runs per link, not per mount: SvelteKit keeps this component when only
-	// the id changes, and one link's key must never meet another link's note.
+	// the id or the fragment changes, and one link's key must never meet
+	// another link's note.
 	$effect(() => {
 		void page.params.id;
-		const fragment = location.hash.slice(1);
+		const fragment = page.url.hash.slice(1);
 		const hasPassphrase = fragment.startsWith('p.');
 		locked = hasPassphrase;
 		key = hasPassphrase ? fragment.slice(2) : fragment;
@@ -72,9 +73,14 @@
 		} catch (err) {
 			const left = err instanceof ApiError ? err.body?.attempts_left : undefined;
 			if (err instanceof ApiError && err.code === 'wrong_passphrase') {
+				// The link lost its "p." marker: ask for the passphrase after all.
+				const unmarked = !locked;
+				locked = true;
 				if (left === 0) {
 					error =
 						'Too many wrong passphrases. The secret was deleted. Ask the sender for a new link.';
+				} else if (unmarked) {
+					wrong = 'This secret needs a passphrase. Type the one the sender gave you.';
 				} else if (typeof left === 'number') {
 					wrong = `Wrong passphrase. ${left} ${left === 1 ? 'try' : 'tries'} left, then the secret is deleted.`;
 				} else {
@@ -82,9 +88,12 @@
 				}
 			} else if (err instanceof ApiError && err.status === 404) {
 				error = 'This secret was already opened or has expired. Ask the sender for a new link.';
-			} else {
-				// Offline or a server error: nothing was revealed, so keep the form.
+			} else if (err instanceof ApiError && err.status === 0) {
+				// The request never left: the note is untouched.
 				retry = 'Could not reach the server. Nothing was revealed: try again.';
+			} else {
+				retry =
+					'The server had a problem. Try again. If it then says the secret was opened, ask the sender for a new link.';
 			}
 			return null;
 		}
