@@ -13,6 +13,7 @@
 
 	let text = $state('');
 	let passphrase = $state('');
+	let showPassphrase = $state(false);
 	let ttl = $state(expiries[1].secs);
 	let busy = $state(false);
 	let created = $state<{ link: string; expiresAt: number; locked: boolean } | null>(null);
@@ -52,6 +53,7 @@
 			copied = false;
 			text = '';
 			passphrase = '';
+			showPassphrase = false;
 		} finally {
 			busy = false;
 		}
@@ -158,7 +160,7 @@
 					<input
 						id="secret-passphrase"
 						bind:value={passphrase}
-						type="text"
+						type={showPassphrase ? 'text' : 'password'}
 						minlength="6"
 						maxlength="200"
 						spellcheck="false"
@@ -167,6 +169,17 @@
 						placeholder="Optional, 6+ characters. The recipient must type it."
 						class="min-h-11 min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted/70"
 					/>
+					{#if passphrase}
+						<button
+							type="button"
+							class="focus-ring shrink-0 rounded-selector px-2 py-1 text-[13px] text-brand hover:bg-brand-soft"
+							aria-pressed={showPassphrase}
+							aria-controls="secret-passphrase"
+							onclick={() => (showPassphrase = !showPassphrase)}
+						>
+							{showPassphrase ? 'Hide' : 'Show'}
+						</button>
+					{/if}
 				</div>
 
 				<div
