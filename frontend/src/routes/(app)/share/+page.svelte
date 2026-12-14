@@ -23,19 +23,35 @@
 		if (!text || busy) return;
 		busy = true;
 		try {
-			const { payload, key, auth } = await encrypt(text, passphrase);
-			const { id, expires_at } = await api.createSecret(payload, ttl, auth);
-			// "p." tells the recipient's page to ask for the passphrase.
+			let sealed: Awaited<ReturnType<typeof encrypt>>;
+			try {
+				sealed = await encrypt(text, passphrase);
+			} catch {
+				toast('This browser could not encrypt the secret.', 'error');
+				return;
+			}
+			const { payload, key, auth } = sealed;
+			let stored: { id: string; expires_at: number };
+			try {
+				stored = await api.createSecret(payload, ttl, auth);
+			} catch (err) {
+				// ApiError covers offline too: api.ts wraps a failed fetch.
+				toast(err instanceof ApiError ? err.message : 'Could not create the link.', 'error');
+				return;
+			}
+			// With a passphrase the fragment's key does not decrypt the note by
+			// itself: encrypt() stretches passphrase and key together (PBKDF2)
+			// into the real AES key, and `auth` is the proof the server demands
+			// before it releases the ciphertext. "p." tells the recipient's page
+			// to ask for the passphrase.
 			created = {
-				link: `${location.origin}/s/${id}#${auth ? 'p.' : ''}${key}`,
-				expiresAt: expires_at,
+				link: `${location.origin}/s/${stored.id}#${auth ? 'p.' : ''}${key}`,
+				expiresAt: stored.expires_at,
 				locked: Boolean(auth)
 			};
 			copied = false;
 			text = '';
 			passphrase = '';
-		} catch (err) {
-			toast(err instanceof ApiError ? err.message : 'Could not encrypt the secret.', 'error');
 		} finally {
 			busy = false;
 		}
@@ -148,7 +164,7 @@
 						spellcheck="false"
 						autocomplete="off"
 						autocapitalize="off"
-						placeholder="Optional. The recipient must type it."
+						placeholder="Optional, 6+ characters. The recipient must type it."
 						class="min-h-11 min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted/70"
 					/>
 				</div>
