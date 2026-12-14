@@ -49,7 +49,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 		throw new ApiError(0, { error: 'offline', message: 'Network unreachable.' });
 	}
 
-	if (response.status === 401 && !path.startsWith('/api/auth/login')) {
+	if (response.status === 401) {
 		onUnauthorized?.();
 	}
 	if (!response.ok) {
@@ -66,15 +66,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-	login(password: string) {
-		return request<{ ok: true }>('/api/auth/login', {
-			method: 'POST',
-			body: JSON.stringify({ password })
-		});
-	},
-	providers() {
-		return request<{ google: boolean }>('/api/auth/providers');
-	},
 	async logout() {
 		await request<unknown>('/api/auth/logout', { method: 'POST' });
 	},

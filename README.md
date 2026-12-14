@@ -48,17 +48,20 @@ note/
   typed. Failed saves retry with backoff and keep a localStorage draft, which is
   offered back on the next visit. Losing typed text is treated as the worst
   possible bug.
-- **Auth** is one password for the owner. The server refuses to start without
-  `NOTE_PASSWORD_HASH` (argon2id). Google sign-in is optional on top: the
-  backend runs the OAuth code flow itself and admits any verified Google
-  account.
+- **Auth** is Google sign-in only. The backend runs the OAuth code flow itself
+  and admits any verified Google account; it refuses to start without
+  `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+  Upgrading an instance that used the old password login: its notes belong to
+  the built-in `owner` user, which nobody can sign in as any more. Sign in with
+  Google once, then hand them over with
+  `sqlite3 note.db "UPDATE workspaces SET user_id = u.id FROM users u WHERE workspaces.user_id = 'owner' AND u.email = 'you@gmail.com'"`
+  (and the same `UPDATE` for `uploads`).
 - **Accounts** each have their own notebook: workspaces, pages, trash, search
   and uploads are scoped to the signed-in user, and another account's page is
-  a plain `404`. The password opens the owner's notebook; every Google
-  account starts with an empty one of its own. There is no sharing between
-  accounts. Sessions are random tokens stored hashed in
-  SQLite, sent as `HttpOnly`, `Secure`, `SameSite=Strict` cookies. Login attempts
-  are rate limited and mutating requests check `Origin`.
+  a plain `404`. A new account starts with an empty notebook. There is no
+  sharing between accounts. Sessions are random tokens stored hashed in SQLite,
+  sent as `HttpOnly`, `Secure`, `SameSite=Strict` cookies. Mutating requests
+  check `Origin`.
 - **Search** uses FTS5 over the title and the derived plain text, with snippets
   and bm25 ranking. Trashed pages are excluded.
 - **Uploads** are checked by content (PNG, JPEG, GIF, WebP), capped at 10 MB,
@@ -79,9 +82,7 @@ not needed separately (bundled).
 ```bash
 cd backend
 cp .env.example .env
-# writes an argon2id hash to stdout (reads the password from stdin)
-cargo run --quiet -- hash-password
-# put that value in backend/.env as NOTE_PASSWORD_HASH='...'
+# fill in GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in backend/.env
 cargo run                 # http://localhost:8080
 ```
 
@@ -102,7 +103,7 @@ svelte-check; `bun run build` writes the SPA to `frontend/build`.
 **Local production containers** (same images as the VPS, built from source):
 
 ```bash
-export NOTE_PASSWORD_HASH="$(cd backend && cargo run --quiet -- hash-password)"
+export GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 docker compose up --build       # http://localhost:3000 and :8080
 ```
 
@@ -113,11 +114,10 @@ cookie flag because the stack is served over plain http on localhost.
 
 | Variable             | Where          | Purpose                                                       |
 | -------------------- | -------------- | ------------------------------------------------------------- |
-| `NOTE_PASSWORD_HASH` | backend        | argon2id hash — **required**, server exits without it          |
 | `NOTE_DATA_DIR`      | backend        | Database + uploads directory (default `data`, `/data` in Docker) |
 | `NOTE_PORT` / `PORT` | backend        | API port (default `8080`)                                     |
 | `NOTE_COOKIE_SECURE` | backend        | `false` only for plain-http local runs (default `true`)        |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | backend | Optional Google sign-in (OAuth web client, shared with the expense app). Redirect URI: `<origin>/api/auth/google/callback` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | backend | Google sign-in, the only login — **required**, server exits without them (OAuth web client, shared with the expense app). Redirect URI: `<origin>/api/auth/google/callback` |
 | `NOTE_API_ORIGIN`    | frontend       | Local compose only: Bun proxies `/api/*` to this origin        |
 | `RUST_LOG`           | backend        | Log filter (default `note_backend=info`)                      |
 
@@ -146,27 +146,18 @@ The halosyahrul.com stack must already be running there.
 ```bash
 sudo mkdir -p /opt/note && sudo chown "$USER" /opt/note
 cp deploy/.env.example /opt/note/.env
-# generate the hash (on the VPS with the image pulled, or copy it from your machine)
-docker run --rm -it ghcr.io/syahrularifuddin/note/backend:latest hash-password
-# edit /opt/note/.env and put the hash in NOTE_PASSWORD_HASH with single quotes
+# edit /opt/note/.env and fill in GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
 # deploy-only SSH key: put its public half in ~/.ssh/authorized_keys
 ```
 
 The rollout script creates `data/` and `chown`s it to `65534:65534` (the backend
 container user) before `up`, so the SQLite database and uploads are writable.
-If `/opt/note/.env` is missing, or `NOTE_PASSWORD_HASH` is empty, the rollout
+If `/opt/note/.env` is missing, or the Google client is not set in it, the rollout
 **stops** with a clear message rather than starting an unauthenticated app.
 
-**Why the quoting matters.** An argon2 hash contains `$`. Compose parses `.env`
-for its own variable interpolation, so keep the value single-quoted:
-
-```dotenv
-NOTE_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$...$...'
-```
-
 The compose file mounts the raw file read-only at `/app/.env` instead of passing
-the value through `environment:`/`env_file:`, so the backend receives the literal
-value regardless of Compose's interpolation.
+the values through `environment:`/`env_file:`, so the backend receives them
+literally regardless of Compose's interpolation.
 
 Add repo **secrets** (`Settings → Secrets → Actions`): `VPS_HOST`, `VPS_USER`,
 `VPS_SSH_KEY`. Optional: `VPS_PORT` (default 22), `VPS_TARGET_PATH` (default
@@ -234,13 +225,10 @@ a normal `tar`/`rsync` of `uploads/` is safe. Keep the backups off the VPS.
 
 ## API
 
-Every route except `/health`, `/api/auth/login`, `/api/auth/providers` and
-`/api/auth/google*` requires a valid session cookie.
+Every route except `/health` and `/api/auth/google*` requires a valid session cookie.
 
 | Endpoint                           | Description                                        |
 | ---------------------------------- | -------------------------------------------------- |
-| `POST /api/auth/login`             | Password → session cookie (rate limited)           |
-| `GET /api/auth/providers`          | Which sign-in methods the login page offers        |
 | `GET /api/auth/google`             | Redirects to Google; `/callback` sets the session  |
 | `POST /api/auth/logout`            | Clears the session                                 |
 | `GET /api/auth/me`                 | `401` when not signed in                           |
@@ -269,9 +257,9 @@ the start of a list item or heading behaves like Notion.
 ## Security notes
 
 Private by design: each account only reaches its own notebook, and nothing is
-shared between them. With Google sign-in on, any Google account can create a
-notebook; the OAuth consent screen's test-user list is the only gate. The password
-hash lives only in the VPS environment file. Uploads are private to their owner,
+shared between them. Any Google account can create a notebook; the OAuth
+consent screen's test-user list is the only gate. The Google client secret
+lives only in the VPS environment file. Uploads are private to their owner,
 images are type-checked by their bytes, SVGs are refused, and link schemes in
 documents are restricted server-side as well as in the editor. Markdown page
 text is stored as typed and sanitised at render time instead.

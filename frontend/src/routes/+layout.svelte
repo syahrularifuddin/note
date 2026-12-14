@@ -28,8 +28,12 @@
 		const onLogin = page.url.pathname === '/login';
 		if (!session.authenticated && !onLogin) {
 			void goto(`/login?next=${encodeURIComponent(page.url.pathname)}`, { replaceState: true });
-		} else if (session.authenticated && onLogin) {
-			void goto('/');
+		} else if (session.authenticated) {
+			// The login page parks the deep link here across the Google round trip.
+			const next = sessionStorage.getItem('note:next');
+			sessionStorage.removeItem('note:next');
+			if (next) void goto(next, { replaceState: true });
+			else if (onLogin) void goto('/');
 		}
 	});
 </script>

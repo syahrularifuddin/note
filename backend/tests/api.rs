@@ -3,12 +3,10 @@ use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use note_backend::config::Config;
-use note_backend::{app, auth, build_state, hash_password, AppState};
+use note_backend::{app, auth, build_state, AppState};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tower::ServiceExt;
-
-const PASSWORD: &str = "correct horse battery staple";
 
 struct TestApp {
     router: Router,
@@ -20,16 +18,15 @@ struct TestApp {
 async fn setup() -> TestApp {
     let dir = TempDir::new().unwrap();
     let config = Config {
-        password_hash: hash_password(PASSWORD).unwrap(),
         database_path: dir.path().join("note.db"),
         uploads_dir: dir.path().join("uploads"),
         port: 0,
         cookie_secure: false,
         session_ttl_secs: 3600,
-        google: Some(note_backend::config::GoogleConfig {
+        google: note_backend::config::GoogleConfig {
             client_id: "test-client".into(),
             client_secret: "test-secret".into(),
-        }),
+        },
     };
     let state = build_state(config).await.unwrap();
     TestApp {
@@ -80,25 +77,17 @@ async fn json_call(
     (status, value)
 }
 
-async fn login(app: &TestApp, password: &str) -> (StatusCode, Option<String>) {
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri("/api/auth/login")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({ "password": password }).to_string()))
-        .unwrap();
-    let (status, headers, _) = send(app, request).await;
-    let cookie = headers
-        .get(header::SET_COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(';').next().unwrap().to_string());
-    (status, cookie)
+/// A session for the pre-accounts `owner` user (see migration 0004), who owns
+/// the seeded "default" workspace.
+async fn login_ok(app: &TestApp) -> String {
+    session_for(app, "owner").await
 }
 
-async fn login_ok(app: &TestApp) -> String {
-    let (status, cookie) = login(app, PASSWORD).await;
-    assert_eq!(status, StatusCode::OK);
-    cookie.expect("login sets a cookie")
+async fn session_for(app: &TestApp, user: &str) -> String {
+    let cookie = auth::issue_session(&app.state, note_backend::db::now_ms(), user)
+        .await
+        .unwrap();
+    cookie.split(';').next().unwrap().to_string()
 }
 
 async fn create_page(app: &TestApp, cookie: &str, parent: Option<&str>, title: &str) -> Value {
@@ -148,27 +137,23 @@ async fn health_is_open_and_everything_else_needs_a_session() {
 }
 
 #[tokio::test]
-async fn login_sets_a_hardened_cookie_and_logout_clears_it() {
+async fn the_session_cookie_is_hardened_and_logout_clears_it() {
     let app = setup().await;
 
-    let (status, cookie) = login(&app, "wrong").await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(cookie.is_none());
+    // The password login is gone for good.
+    let (status, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        Some(json!({ "password": "anything" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri("/api/auth/login")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({ "password": PASSWORD }).to_string()))
+    let set_cookie = auth::issue_session(&app.state, note_backend::db::now_ms(), "owner")
+        .await
         .unwrap();
-    let (status, headers, _) = send(&app, request).await;
-    assert_eq!(status, StatusCode::OK);
-    let set_cookie = headers
-        .get(header::SET_COOKIE)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
     assert!(set_cookie.contains("HttpOnly"));
     assert!(set_cookie.contains("SameSite=Strict"));
     assert!(set_cookie.contains("Path=/"));
@@ -182,17 +167,6 @@ async fn login_sets_a_hardened_cookie_and_logout_clears_it() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = json_call(&app, Method::GET, "/api/auth/me", Some(&cookie), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn login_is_rate_limited() {
-    let app = setup().await;
-    for _ in 0..6 {
-        let (status, _) = login(&app, "wrong").await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-    }
-    let (status, _) = login(&app, PASSWORD).await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]
@@ -1076,10 +1050,7 @@ async fn google_sign_in_redirects_and_rejects_a_forged_callback() {
 /// A session cookie for a Google account, minus the round trip to Google.
 async fn google_session(app: &TestApp, email: &str) -> String {
     let user = auth::google_user(&app.state, email).await.unwrap();
-    let cookie = auth::issue_session(&app.state, note_backend::db::now_ms(), &user)
-        .await
-        .unwrap();
-    cookie.split(';').next().unwrap().to_string()
+    session_for(app, &user).await
 }
 
 #[tokio::test]
