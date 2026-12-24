@@ -463,6 +463,8 @@
 .hs-callout-content { flex: 1 1 auto; min-width: 0; }
 .hs-callout-content p { margin: 0.05rem 0; padding: 0; }
 
+/* Used inside EmojiPicker.svelte. Both containers around it (PageView, Editor)
+   get their card styles from .hs-menu and their position from utilities. */
 .hs-emoji-grid {
 	display: grid;
 	grid-template-columns: repeat(8, 1fr);
