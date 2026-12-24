@@ -3,10 +3,10 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { api, ApiError } from '$lib/api';
 	import { chrome } from '$lib/chrome.svelte';
+	import EmojiPicker from '$lib/components/EmojiPicker.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Editor from '$lib/editor/Editor.svelte';
 	import MarkdownEditor, { type MarkdownEditorApi } from '$lib/markdown/MarkdownEditor.svelte';
-	import { CALLOUT_EMOJIS } from '$lib/editor/extensions/callout';
 	import { PageSaver, type Draft } from '$lib/editor/saver.svelte';
 	import type { EditorApi } from '$lib/editor/types';
 	import { pageMeta, toast } from '$lib/events';
@@ -336,17 +336,7 @@
 
 			{#if iconPicker}
 				<div class="hs-menu absolute left-0 top-full z-50 mt-1 w-[312px] p-2" role="dialog" aria-label="Pick an icon">
-					<div class="grid grid-cols-8 gap-0.5">
-						{#each CALLOUT_EMOJIS as emoji (emoji)}
-							<button
-								type="button"
-								class="grid h-8 w-8 place-items-center rounded-lg text-lg hover:bg-base-200"
-								onclick={() => setEmoji(emoji)}
-							>
-								{emoji}
-							</button>
-						{/each}
-					</div>
+					<EmojiPicker onPick={setEmoji} onClose={() => (iconPicker = false)} />
 					{#if icon}
 						<button
 							type="button"

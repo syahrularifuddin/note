@@ -13,7 +13,8 @@
 	import { toast } from '$lib/events';
 	import { BgColor, TextColor } from './extensions/colors';
 	import { BlockColor } from './extensions/block-color';
-	import { CALLOUT_EMOJIS, Callout } from './extensions/callout';
+	import EmojiPicker from '$lib/components/EmojiPicker.svelte';
+	import { Callout } from './extensions/callout';
 	import { CodeBlock } from './extensions/code-block';
 	import { EditingKeys } from './extensions/keys';
 	import { MarkdownPaste } from './extensions/markdown-paste';
@@ -752,7 +753,9 @@
 		}
 	}
 
-	function hideOnScroll() {
+	function hideOnScroll(event: Event) {
+		// Captured on window, so this also sees the emoji list's own scrolling.
+		if (event.target instanceof Element && event.target.closest('[data-emoji-picker]')) return;
 		hover = null;
 		bubble = null;
 		slash = null;
@@ -766,7 +769,7 @@
 		emojiPicker = {
 			pos: detail.pos,
 			left: Math.max(8, Math.min(detail.anchor.left, window.innerWidth - 330)),
-			top: Math.min(detail.anchor.bottom + 6, window.innerHeight - 250)
+			top: Math.max(8, Math.min(detail.anchor.bottom + 6, window.innerHeight - 370))
 		};
 	}
 
@@ -914,19 +917,9 @@
 		style:top="{emojiPicker.top}px"
 		role="dialog"
 		aria-label="Callout icon"
+		data-emoji-picker
 	>
-		<div class="grid grid-cols-8 gap-0.5">
-			{#each CALLOUT_EMOJIS as emoji (emoji)}
-				<button
-					type="button"
-					class="hs-emoji-choice"
-					aria-label="Use {emoji}"
-					onclick={() => chooseCalloutEmoji(emoji)}
-				>
-					{emoji}
-				</button>
-			{/each}
-		</div>
+		<EmojiPicker onPick={chooseCalloutEmoji} onClose={() => (emojiPicker = null)} />
 	</div>
 {/if}
 
