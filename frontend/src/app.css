@@ -463,21 +463,14 @@
 .hs-callout-content { flex: 1 1 auto; min-width: 0; }
 .hs-callout-content p { margin: 0.05rem 0; padding: 0; }
 
-.hs-emoji-picker {
-	position: absolute;
-	left: 0.4rem;
-	top: 2.5rem;
-	z-index: 30;
+/* Used inside EmojiPicker.svelte. Both containers around it (PageView, Editor)
+   get their card styles from .hs-menu and their position from utilities. */
+.hs-emoji-grid {
 	display: grid;
-	grid-template-columns: repeat(8, 1.9rem);
-	gap: 0.1rem;
-	padding: 0.4rem;
-	border-radius: 0.9rem;
-	border: 1px solid var(--hs-line);
-	background: var(--hs-card);
-	box-shadow: var(--hs-shadow-lift);
+	grid-template-columns: repeat(8, 1fr);
+	justify-items: center;
+	gap: 0.125rem;
 }
-.hs-emoji-picker[hidden] { display: none; }
 .hs-emoji-choice {
 	display: grid;
 	place-items: center;
